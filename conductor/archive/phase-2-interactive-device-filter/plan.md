@@ -18,4 +18,4 @@
 - [x] Add xUnit unit tests for `DeviceFilterEvaluator` and `JsonFilterConfigStore` (33/33 passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] Manual user verification confirmed (interactive filter window, live sidebar sync, per-device overrides, custom rules, and JSON persistence).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #9).

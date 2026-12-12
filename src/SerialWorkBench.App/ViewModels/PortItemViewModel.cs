@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SerialWorkBench.Core.Models;
+using SerialWorkBench.Hardware.Serial;
 
 namespace SerialWorkBench.App.ViewModels;
 
@@ -47,10 +48,18 @@ public sealed partial class PortItemViewModel : ObservableObject
     [ObservableProperty]
     private string? _customHexError;
 
+    [ObservableProperty]
+    private SerialConnectionState _connectionState = SerialConnectionState.Disconnected;
+
+    [ObservableProperty]
+    private string? _connectionError;
+
     public string ChipFamily => Identity.ChipFamily;
     public string FramingSummary => Settings.FormatCompactSummary();
     public string StatusLabel => IsEnabled ? "ON" : "OFF";
     public string TierBadge => $"T{(int)Identity.Tier}";
+    public bool IsConnected => ConnectionState == SerialConnectionState.Connected;
+    public bool HasConnectionError => ConnectionState == SerialConnectionState.Error && !string.IsNullOrWhiteSpace(ConnectionError);
 
     public string HardwareTooltip =>
         $"{DeviceInfo.FriendlyName}\n" +
@@ -59,6 +68,7 @@ public sealed partial class PortItemViewModel : ObservableObject
         $"Identity: {Identity.Summary}\n" +
         $"Framing: {BaudRate} {Settings.FormatCompactSummary()} | Flow: {Settings.Handshake}\n" +
         $"DTR: {(Settings.DtrEnable ? "On" : "Off")} | RTS: {(Settings.RtsEnable ? "On" : "Off")} | Auto-Reconnect: {(Settings.AutoReconnect ? "On" : "Off")}\n" +
+        $"State: {ConnectionState}{(HasConnectionError ? $" ({ConnectionError})" : string.Empty)}\n" +
         $"USB Path: {DeviceInfo.LocationPath ?? "(none)"}";
 
     public PortItemViewModel(
@@ -94,6 +104,23 @@ public sealed partial class PortItemViewModel : ObservableObject
         OnPropertyChanged(nameof(ChipFamily));
         OnPropertyChanged(nameof(TierBadge));
         OnPropertyChanged(nameof(HardwareTooltip));
+    }
+
+    public void SetConnectionState(SerialConnectionState state, string? errorOrMessage = null)
+    {
+        ConnectionState = state;
+        ConnectionError = state == SerialConnectionState.Error ? errorOrMessage : null;
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(HasConnectionError));
+        OnPropertyChanged(nameof(HardwareTooltip));
+    }
+
+    public void SetEnabledSilently(bool enabled)
+    {
+        _suppressChangeNotification = true;
+        IsEnabled = enabled;
+        _suppressChangeNotification = false;
+        OnPropertyChanged(nameof(StatusLabel));
     }
 
     public void ApplySettings(SerialPortSettings newSettings)

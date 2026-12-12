@@ -1,10 +1,14 @@
 ﻿using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
 using SerialWorkBench.App.ViewModels;
 using SerialWorkBench.App.Views;
 using SerialWorkBench.Core.Persistence;
 using SerialWorkBench.Hardware.Discovery;
+using SerialWorkBench.Hardware.Serial;
 using Wpf.Ui.Controls;
 
 namespace SerialWorkBench.App;
@@ -13,8 +17,10 @@ public partial class MainWindow : FluentWindow
 {
     private readonly MainViewModel _viewModel;
     private readonly WindowsDeviceChangeMonitor _deviceMonitor;
+    private readonly DispatcherTimer _terminalFlushTimer;
     private HwndSource? _hwndSource;
     private FilterSettingsWindow? _filterWindow;
+    private bool _isProgrammaticScroll;
 
     public MainWindow()
     {
@@ -23,14 +29,26 @@ public partial class MainWindow : FluentWindow
         _viewModel = new MainViewModel(
             new WindowsSerialPortEnumerator(),
             new JsonDeviceProfileStore(),
-            new JsonFilterConfigStore());
+            new JsonFilterConfigStore(),
+            new SerialPortSessionManager());
+
         _viewModel.OpenPortSettingsRequested += OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested += OnOpenFilterSettingsRequested;
+        _viewModel.TerminalLinesAppended += OnTerminalLinesAppended;
+        _viewModel.PortStateChangedReceived += OnPortStateChangedReceived;
 
         DataContext = _viewModel;
 
         _deviceMonitor = new WindowsDeviceChangeMonitor();
         _deviceMonitor.DevicesChanged += OnDevicesChanged;
+
+        // Coalesce incoming serial bursts onto the UI thread at ~30 Hz for smooth character-by-character streaming
+        _terminalFlushTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(33)
+        };
+        _terminalFlushTimer.Tick += (_, _) => _viewModel.FlushTerminalUpdates();
+        _terminalFlushTimer.Start();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -47,12 +65,16 @@ public partial class MainWindow : FluentWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        _terminalFlushTimer.Stop();
         _viewModel.OpenPortSettingsRequested -= OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested -= OnOpenFilterSettingsRequested;
+        _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
+        _viewModel.PortStateChangedReceived -= OnPortStateChangedReceived;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
         _hwndSource?.RemoveHook(WndProc);
         _deviceMonitor.Dispose();
         _filterWindow?.Close();
+        _viewModel.Dispose();
         base.OnClosed(e);
     }
 
@@ -69,6 +91,70 @@ public partial class MainWindow : FluentWindow
     private void OnDevicesChanged(object? sender, EventArgs e)
     {
         Dispatcher.BeginInvoke(() => _viewModel.RefreshPorts());
+    }
+
+    private void OnPortStateChangedReceived(SerialPortStateChangedEventArgs args)
+    {
+        Dispatcher.BeginInvoke(() => _viewModel.HandlePortStateChangedOnUi(args));
+    }
+
+    private void OnTerminalLinesAppended(object? sender, EventArgs e)
+    {
+        if (!_viewModel.AutoScrollEnabled || TerminalListBox.Items.Count == 0)
+        {
+            return;
+        }
+
+        var scrollViewer = FindVisualChild<ScrollViewer>(TerminalListBox);
+        if (scrollViewer is not null)
+        {
+            _isProgrammaticScroll = true;
+            scrollViewer.ScrollToEnd();
+            _isProgrammaticScroll = false;
+        }
+        else
+        {
+            TerminalListBox.ScrollIntoView(TerminalListBox.Items[^1]);
+        }
+    }
+
+    private void TerminalListBox_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_isProgrammaticScroll)
+        {
+            return;
+        }
+
+        // Only react to manual user scroll changes (not extent growth when new lines arrive)
+        if (Math.Abs(e.VerticalChange) < 0.1 || e.ExtentHeightChange != 0)
+        {
+            return;
+        }
+
+        var atBottom = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 24.0;
+        if (!atBottom && _viewModel.AutoScrollEnabled)
+        {
+            _viewModel.AutoScrollEnabled = false;
+        }
+        else if (atBottom && !_viewModel.AutoScrollEnabled)
+        {
+            _viewModel.AutoScrollEnabled = true;
+        }
+    }
+
+    private void TerminalListBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && TerminalListBox.SelectedItems.Count > 0)
+        {
+            var lines = TerminalListBox.SelectedItems
+                .OfType<TerminalLineViewModel>()
+                .OrderBy(l => l.LineId)
+                .Select(l => l.ToPlainTextLine());
+
+            Clipboard.SetText(string.Join(Environment.NewLine, lines));
+            _viewModel.StatusMessage = $"Copied {TerminalListBox.SelectedItems.Count} line(s) to clipboard";
+            e.Handled = true;
+        }
     }
 
     private void OnOpenPortSettingsRequested(PortItemViewModel port)
@@ -115,5 +201,26 @@ public partial class MainWindow : FluentWindow
             Keyboard.ClearFocus();
             e.Handled = true;
         }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed)
+            {
+                return typed;
+            }
+
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 }
