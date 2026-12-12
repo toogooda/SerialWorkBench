@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:conv="clr-namespace:SerialWorkBench.App.Converters"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
         <ResourceDictionary>
@@ -9,6 +10,61 @@
                 <ui:ThemesDictionary Theme="Dark" />
                 <ui:ControlsDictionary />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Surface & Border Palette -->
+            <SolidColorBrush x:Key="AppBackgroundBrush" Color="#111216" />
+            <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#16181E" />
+            <SolidColorBrush x:Key="CardBackgroundBrush" Color="#1D2028" />
+            <SolidColorBrush x:Key="CardHoverBrush" Color="#232733" />
+            <SolidColorBrush x:Key="TerminalBackgroundBrush" Color="#0E1014" />
+            <SolidColorBrush x:Key="SubtleBorderBrush" Color="#282C38" />
+            <SolidColorBrush x:Key="PillBackgroundBrush" Color="#262A36" />
+            <SolidColorBrush x:Key="MutedTextBrush" Color="#949BA8" />
+            <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F1F3F7" />
+
+            <!-- Converters -->
+            <conv:HexToBrushConverter x:Key="HexToBrushConverter" />
+            <conv:BoolToOpacityConverter x:Key="BoolToOpacityConverter" TrueOpacity="1.0" FalseOpacity="0.32" />
+            <BooleanToVisibilityConverter x:Key="BoolToVisConverter" />
+
+            <!-- Seamless Inline Editable Name TextBox -->
+            <Style x:Key="InlinePortNameTextBoxStyle" TargetType="TextBox">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                <Setter Property="CaretBrush" Value="#F1F3F7" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="4,2" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"
+                                    SnapsToDevicePixels="True">
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#252936" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#383E50" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#14161D" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#60A5FA" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
