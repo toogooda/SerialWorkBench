@@ -15,6 +15,15 @@ public partial class PortSettingsWindow : FluentWindow
         DataContext = viewModel;
     }
 
+    private void AdoptButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.TryMarkAdoptSelectedProfile())
+        {
+            DialogResult = true;
+            Close();
+        }
+    }
+
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = true;

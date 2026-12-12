@@ -18,6 +18,7 @@ public partial class MainWindow : FluentWindow
     private readonly MainViewModel _viewModel;
     private readonly WindowsDeviceChangeMonitor _deviceMonitor;
     private readonly DispatcherTimer _terminalFlushTimer;
+    private readonly DispatcherTimer _reconnectRetryTimer;
     private HwndSource? _hwndSource;
     private FilterSettingsWindow? _filterWindow;
     private bool _isProgrammaticScroll;
@@ -42,13 +43,21 @@ public partial class MainWindow : FluentWindow
         _deviceMonitor = new WindowsDeviceChangeMonitor();
         _deviceMonitor.DevicesChanged += OnDevicesChanged;
 
-        // Coalesce incoming serial bursts onto the UI thread at ~30 Hz for smooth character-by-character streaming
+        // Coalesce incoming serial bursts onto the UI thread at ~30 Hz
         _terminalFlushTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(33)
         };
         _terminalFlushTimer.Tick += (_, _) => _viewModel.FlushTerminalUpdates();
         _terminalFlushTimer.Start();
+
+        // Gentle 1-second retry loop for WAITING auto-reconnect ports (handles USB driver init / flash release)
+        _reconnectRetryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _reconnectRetryTimer.Tick += (_, _) => _viewModel.RetryPendingReconnects();
+        _reconnectRetryTimer.Start();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -66,6 +75,7 @@ public partial class MainWindow : FluentWindow
     protected override void OnClosed(EventArgs e)
     {
         _terminalFlushTimer.Stop();
+        _reconnectRetryTimer.Stop();
         _viewModel.OpenPortSettingsRequested -= OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested -= OnOpenFilterSettingsRequested;
         _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
@@ -125,7 +135,6 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
-        // Only react to manual user scroll changes (not extent growth when new lines arrive)
         if (Math.Abs(e.VerticalChange) < 0.1 || e.ExtentHeightChange != 0)
         {
             return;
@@ -159,7 +168,8 @@ public partial class MainWindow : FluentWindow
 
     private void OnOpenPortSettingsRequested(PortItemViewModel port)
     {
-        var settingsVm = new PortSettingsViewModel(port);
+        var compatibleOffline = _viewModel.GetCompatibleOfflineProfilesFor(port);
+        var settingsVm = new PortSettingsViewModel(port, compatibleOffline);
         var dialog = new PortSettingsWindow(settingsVm)
         {
             Owner = this
@@ -167,7 +177,14 @@ public partial class MainWindow : FluentWindow
 
         if (dialog.ShowDialog() == true)
         {
-            port.ApplySettings(settingsVm.BuildSettings());
+            if (settingsVm.AdoptedOfflineProfile is not null)
+            {
+                _viewModel.AdoptOfflineProfile(port, settingsVm.AdoptedOfflineProfile);
+            }
+            else
+            {
+                port.ApplySettings(settingsVm.BuildSettings());
+            }
         }
     }
 

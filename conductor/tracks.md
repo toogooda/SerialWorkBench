@@ -1,13 +1,13 @@
 # SerialWorkBench — Conductor Tracks
 
 ## Active Tracks
-- [ ] `phase-3-interleaved-serial-terminal` (#4) — Phase 3: Multi-Port Serial Engine & Interleaved Live-Line Terminal
+- [ ] `phase-4-hardware-identity-reconnect` (#5) — Phase 4: Persistent Hardware Identity & Auto-Reconnect
 
 ## Planned Tracks
-- [ ] `phase-4-hardware-identity-reconnect` (#5) — Phase 4: Persistent Hardware Identity & Auto-Reconnect
 - [ ] `phase-5-polish-and-qol` (#6) — Phase 5: Developer Polish & Quality-of-Life Features
 
 ## Archived Tracks
+- [x] `phase-3-interleaved-serial-terminal` (#4, PR #10) — Phase 3: Multi-Port Serial Engine & Interleaved Live-Line Terminal ([archive](archive/phase-3-interleaved-serial-terminal/spec.md))
 - [x] `phase-2-interactive-device-filter` (#3, PR #9) — Phase 2: Interactive Device Filter Window ([archive](archive/phase-2-interactive-device-filter/spec.md))
 - [x] `phase-1-dark-ui-shell-port-panel` (#2, PR #8) — Phase 1: Modern Dark UI Shell & Live Port Panel ([archive](archive/phase-1-dark-ui-shell-port-panel/spec.md))
 - [x] `phase-0-scaffolding-pnp-probe` (#1, PR #7) — Phase 0: Hardware ID Investigation & Solution Scaffolding ([archive](archive/phase-0-scaffolding-pnp-probe/spec.md))

@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-4-hardware-identity-reconnect",
+  "title": "Phase 4: Persistent Hardware Identity & Auto-Reconnect",
+  "status": "in_progress",
+  "branch": "feat/phase-4-hardware-identity-reconnect",
+  "githubIssue": 5,
+  "createdAt": "2026-12-13"
+}

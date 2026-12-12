@@ -3,8 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="{Binding WindowTitle}"
-                 Width="440"
-                 Height="510"
+                 Width="460"
+                 Height="580"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
@@ -92,8 +92,44 @@
                           IsChecked="{Binding RtsEnable}"
                           Margin="0,0,0,8" />
 
-                <CheckBox Content="Auto-reconnect when USB device returns"
+                <CheckBox Content="Auto-reconnect when USB device returns or becomes free"
                           IsChecked="{Binding AutoReconnect}" />
+
+                <!-- Adopt / Link Offline Profile (shown when compatible offline boards exist) -->
+                <StackPanel Visibility="{Binding HasCompatibleOfflineProfiles, Converter={StaticResource BoolToVisConverter}}">
+                    <Border Height="1" Background="{StaticResource SubtleBorderBrush}" Margin="0,18,0,14" />
+
+                    <TextBlock Text="MOVED DEVICE? ADOPT OFFLINE PROFILE"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="#FBBF24"
+                               Margin="0,0,0,6" />
+
+                    <TextBlock Text="Transfer a saved name, color, and settings from an offline board of the same chip type onto this USB port:"
+                               FontSize="11"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox Grid.Column="0"
+                                  ItemsSource="{Binding CompatibleOfflineProfiles}"
+                                  SelectedItem="{Binding SelectedOfflineProfile, Mode=TwoWay}"
+                                  FontSize="12" />
+
+                        <ui:Button Grid.Column="2"
+                                   Content="Adopt"
+                                   Appearance="Secondary"
+                                   Padding="12,6"
+                                   Click="AdoptButton_Click" />
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
 

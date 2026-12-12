@@ -9,14 +9,24 @@ public sealed partial class PortItemViewModel : ObservableObject
 {
     private readonly Action<PortItemViewModel> _onChanged;
     private readonly Action<PortItemViewModel> _onOpenSettings;
+    private readonly Action<PortItemViewModel> _onForget;
     private bool _suppressChangeNotification;
 
     public string StableId { get; }
-    public SerialDeviceInfo DeviceInfo { get; private set; }
+    public SerialDeviceInfo? DeviceInfo { get; private set; }
     public DeviceIdentity Identity { get; private set; }
 
     public IReadOnlyList<int> StandardBaudRates => SerialPortSettings.StandardBaudRates;
     public IReadOnlyList<NamedPortColor> ColorPresets => PortColorPalette.Presets;
+
+    [ObservableProperty]
+    private bool _isPresent;
+
+    [ObservableProperty]
+    private bool _isPaused;
+
+    [ObservableProperty]
+    private bool _isRetryingConnect;
 
     [ObservableProperty]
     private string _portName;
@@ -58,34 +68,116 @@ public sealed partial class PortItemViewModel : ObservableObject
     public string FramingSummary => Settings.FormatCompactSummary();
     public string StatusLabel => IsEnabled ? "ON" : "OFF";
     public string TierBadge => $"T{(int)Identity.Tier}";
-    public bool IsConnected => ConnectionState == SerialConnectionState.Connected;
-    public bool HasConnectionError => ConnectionState == SerialConnectionState.Error && !string.IsNullOrWhiteSpace(ConnectionError);
 
-    public string HardwareTooltip =>
-        $"{DeviceInfo.FriendlyName}\n" +
-        $"Chip: {Identity.ChipFamily}\n" +
-        $"VID:PID: {(Identity.Vid is not null && Identity.Pid is not null ? $"{Identity.Vid}:{Identity.Pid}" : "N/A")}\n" +
-        $"Identity: {Identity.Summary}\n" +
-        $"Framing: {BaudRate} {Settings.FormatCompactSummary()} | Flow: {Settings.Handshake}\n" +
-        $"DTR: {(Settings.DtrEnable ? "On" : "Off")} | RTS: {(Settings.RtsEnable ? "On" : "Off")} | Auto-Reconnect: {(Settings.AutoReconnect ? "On" : "Off")}\n" +
-        $"State: {ConnectionState}{(HasConnectionError ? $" ({ConnectionError})" : string.Empty)}\n" +
-        $"USB Path: {DeviceInfo.LocationPath ?? "(none)"}";
+    public string PortBadgeText => IsPresent
+        ? PortName
+        : (string.IsNullOrWhiteSpace(PortName) ? "Offline" : $"was {PortName}");
 
+    public bool IsConnected => IsPresent && !IsPaused && ConnectionState == SerialConnectionState.Connected;
+    public bool IsPausedBadgeVisible => IsPaused && IsEnabled;
+    public bool IsWaitingBadgeVisible => !IsPaused && IsEnabled && Settings.AutoReconnect && (!IsPresent || IsRetryingConnect) && !IsConnected;
+    public bool IsOfflineBadgeVisible => !IsPresent && !IsWaitingBadgeVisible && !IsPausedBadgeVisible;
+    public bool CanForget => !IsPresent;
+    public bool HasConnectionError => !IsPaused && !IsWaitingBadgeVisible && ConnectionState == SerialConnectionState.Error && !string.IsNullOrWhiteSpace(ConnectionError);
+    public double CardContentOpacity => IsPresent ? 1.0 : 0.62;
+
+    public string HardwareTooltip
+    {
+        get
+        {
+            var friendly = DeviceInfo?.FriendlyName ?? $"{DisplayName} ({PortBadgeText})";
+            var vidPid = Identity.Vid is not null && Identity.Pid is not null ? $"{Identity.Vid}:{Identity.Pid}" : "N/A";
+            var stateText = IsPausedBadgeVisible
+                ? "Paused (released for flashing)"
+                : IsWaitingBadgeVisible
+                    ? (IsPresent ? $"Reconnecting on {PortName}..." : $"Unplugged — waiting to auto-reconnect")
+                    : !IsPresent
+                        ? "Offline (unplugged)"
+                        : $"{ConnectionState}{(HasConnectionError ? $" ({ConnectionError})" : string.Empty)}";
+
+            return
+                $"{friendly}\n" +
+                $"Chip: {Identity.ChipFamily}\n" +
+                $"VID:PID: {vidPid}\n" +
+                $"Identity: {Identity.Summary}\n" +
+                $"Framing: {BaudRate} {Settings.FormatCompactSummary()} | Flow: {Settings.Handshake}\n" +
+                $"DTR: {(Settings.DtrEnable ? "On" : "Off")} | RTS: {(Settings.RtsEnable ? "On" : "Off")} | Auto-Reconnect: {(Settings.AutoReconnect ? "On" : "Off")}\n" +
+                $"State: {stateText}\n" +
+                $"USB Path: {DeviceInfo?.LocationPath ?? "(none)"}";
+        }
+    }
+
+    /// <summary>
+    /// Creates a ViewModel for an online (currently plugged-in) serial device.
+    /// </summary>
     public PortItemViewModel(
         SerialDeviceInfo deviceInfo,
         DeviceIdentity identity,
         DeviceProfile profile,
         Action<PortItemViewModel> onChanged,
-        Action<PortItemViewModel> onOpenSettings)
+        Action<PortItemViewModel> onOpenSettings,
+        Action<PortItemViewModel> onForget)
     {
         DeviceInfo = deviceInfo;
         Identity = identity;
         StableId = identity.StableId;
         _onChanged = onChanged;
         _onOpenSettings = onOpenSettings;
+        _onForget = onForget;
 
         _suppressChangeNotification = true;
+        _isPresent = true;
         _portName = deviceInfo.PortName;
+        _displayName = profile.DisplayName;
+        _colorHex = PortColorPalette.NormalizeHexColor(profile.ColorHex) ?? PortColorPalette.DefaultColorHex;
+        _customHexInput = _colorHex;
+        _isEnabled = profile.IsEnabled;
+        _settings = profile.Settings;
+        _baudRate = profile.Settings.BaudRate;
+        _baudRateText = profile.Settings.BaudRate.ToString();
+        _suppressChangeNotification = false;
+    }
+
+    /// <summary>
+    /// Creates a ViewModel for a remembered offline (currently unplugged) device profile.
+    /// </summary>
+    public static PortItemViewModel CreateOffline(
+        DeviceProfile profile,
+        Action<PortItemViewModel> onChanged,
+        Action<PortItemViewModel> onOpenSettings,
+        Action<PortItemViewModel> onForget)
+    {
+        var offlineIdentity = new DeviceIdentity
+        {
+            StableId = profile.StableId,
+            Tier = profile.IdentityTier,
+            Vid = profile.Vid,
+            Pid = profile.Pid,
+            ChipFamily = string.IsNullOrWhiteSpace(profile.ChipFamily) ? "Serial Device" : profile.ChipFamily,
+            Summary = $"Tier {(int)profile.IdentityTier} (Remembered profile)"
+        };
+
+        var vm = new PortItemViewModel(offlineIdentity, profile, onChanged, onOpenSettings, onForget);
+        return vm;
+    }
+
+    private PortItemViewModel(
+        DeviceIdentity offlineIdentity,
+        DeviceProfile profile,
+        Action<PortItemViewModel> onChanged,
+        Action<PortItemViewModel> onOpenSettings,
+        Action<PortItemViewModel> onForget)
+    {
+        DeviceInfo = null;
+        Identity = offlineIdentity;
+        StableId = profile.StableId;
+        _onChanged = onChanged;
+        _onOpenSettings = onOpenSettings;
+        _onForget = onForget;
+
+        _suppressChangeNotification = true;
+        _isPresent = false;
+        _portName = profile.LastKnownPortName ?? string.Empty;
         _displayName = profile.DisplayName;
         _colorHex = PortColorPalette.NormalizeHexColor(profile.ColorHex) ?? PortColorPalette.DefaultColorHex;
         _customHexInput = _colorHex;
@@ -100,27 +192,76 @@ public sealed partial class PortItemViewModel : ObservableObject
     {
         DeviceInfo = deviceInfo;
         Identity = identity;
+        IsPresent = true;
         PortName = deviceInfo.PortName;
-        OnPropertyChanged(nameof(ChipFamily));
-        OnPropertyChanged(nameof(TierBadge));
-        OnPropertyChanged(nameof(HardwareTooltip));
+        NotifyVisualStatusProperties();
+    }
+
+    public void MarkOffline()
+    {
+        IsPresent = false;
+        IsRetryingConnect = false;
+        ConnectionState = SerialConnectionState.Disconnected;
+        ConnectionError = null;
+        NotifyVisualStatusProperties();
+    }
+
+    public void SetPaused(bool paused)
+    {
+        if (IsPaused == paused)
+        {
+            return;
+        }
+
+        IsPaused = paused;
+        if (paused)
+        {
+            IsRetryingConnect = false;
+            ConnectionState = SerialConnectionState.Disconnected;
+            ConnectionError = null;
+        }
+
+        NotifyVisualStatusProperties();
+    }
+
+    public void SetRetrying(bool retrying, string? transientError = null)
+    {
+        IsRetryingConnect = retrying;
+        if (retrying)
+        {
+            ConnectionState = SerialConnectionState.Error;
+            ConnectionError = transientError;
+        }
+
+        NotifyVisualStatusProperties();
     }
 
     public void SetConnectionState(SerialConnectionState state, string? errorOrMessage = null)
     {
         ConnectionState = state;
         ConnectionError = state == SerialConnectionState.Error ? errorOrMessage : null;
-        OnPropertyChanged(nameof(IsConnected));
-        OnPropertyChanged(nameof(HasConnectionError));
-        OnPropertyChanged(nameof(HardwareTooltip));
+        if (state == SerialConnectionState.Connected)
+        {
+            IsRetryingConnect = false;
+        }
+
+        NotifyVisualStatusProperties();
     }
 
-    public void SetEnabledSilently(bool enabled)
+    public void ApplyAdoptedProfile(DeviceProfile adopted)
     {
         _suppressChangeNotification = true;
-        IsEnabled = enabled;
+        DisplayName = adopted.DisplayName;
+        ColorHex = PortColorPalette.NormalizeHexColor(adopted.ColorHex) ?? PortColorPalette.DefaultColorHex;
+        CustomHexInput = ColorHex;
+        Settings = adopted.Settings;
+        BaudRate = adopted.Settings.BaudRate;
+        BaudRateText = adopted.Settings.BaudRate.ToString();
+        IsEnabled = adopted.IsEnabled;
         _suppressChangeNotification = false;
-        OnPropertyChanged(nameof(StatusLabel));
+
+        NotifyVisualStatusProperties();
+        _onChanged(this);
     }
 
     public void ApplySettings(SerialPortSettings newSettings)
@@ -131,21 +272,22 @@ public sealed partial class PortItemViewModel : ObservableObject
         BaudRateText = newSettings.BaudRate.ToString();
         _suppressChangeNotification = false;
 
-        OnPropertyChanged(nameof(FramingSummary));
-        OnPropertyChanged(nameof(HardwareTooltip));
+        NotifyVisualStatusProperties();
         _onChanged(this);
     }
 
     public DeviceProfile ToProfile() => new()
     {
         StableId = StableId,
-        DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? PortName : DisplayName.Trim(),
+        DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? (string.IsNullOrWhiteSpace(PortName) ? "Serial Device" : PortName) : DisplayName.Trim(),
         ColorHex = ColorHex,
         Settings = Settings with { BaudRate = BaudRate },
         IsEnabled = IsEnabled,
         IdentityTier = Identity.Tier,
         ChipFamily = Identity.ChipFamily,
-        LastKnownPortName = PortName,
+        Vid = Identity.Vid,
+        Pid = Identity.Pid,
+        LastKnownPortName = string.IsNullOrWhiteSpace(PortName) ? null : PortName,
         LastSeenUtc = DateTimeOffset.UtcNow
     };
 
@@ -191,13 +333,21 @@ public sealed partial class PortItemViewModel : ObservableObject
     [RelayCommand]
     private void OpenSettings() => _onOpenSettings(this);
 
+    [RelayCommand]
+    private void Forget() => _onForget(this);
+
     partial void OnDisplayNameChanged(string value) => NotifyIfReady();
 
     partial void OnColorHexChanged(string value) => NotifyIfReady();
 
     partial void OnIsEnabledChanged(bool value)
     {
-        OnPropertyChanged(nameof(StatusLabel));
+        if (!value)
+        {
+            IsRetryingConnect = false;
+        }
+
+        NotifyVisualStatusProperties();
         NotifyIfReady();
     }
 
@@ -231,6 +381,23 @@ public sealed partial class PortItemViewModel : ObservableObject
                 BaudRate = parsed;
             }
         }
+    }
+
+    private void NotifyVisualStatusProperties()
+    {
+        OnPropertyChanged(nameof(ChipFamily));
+        OnPropertyChanged(nameof(TierBadge));
+        OnPropertyChanged(nameof(FramingSummary));
+        OnPropertyChanged(nameof(StatusLabel));
+        OnPropertyChanged(nameof(PortBadgeText));
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(IsPausedBadgeVisible));
+        OnPropertyChanged(nameof(IsWaitingBadgeVisible));
+        OnPropertyChanged(nameof(IsOfflineBadgeVisible));
+        OnPropertyChanged(nameof(CanForget));
+        OnPropertyChanged(nameof(HasConnectionError));
+        OnPropertyChanged(nameof(CardContentOpacity));
+        OnPropertyChanged(nameof(HardwareTooltip));
     }
 
     private void NotifyIfReady()

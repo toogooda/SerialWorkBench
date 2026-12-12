@@ -10,6 +10,12 @@ public sealed record NamedPortColor(string Name, string Hex);
 /// </summary>
 public static partial class PortColorPalette
 {
+    /// <summary>
+    /// Reserved neutral grey color used exclusively for [System] terminal notices
+    /// (connect, disconnect, pause, resume, unplug, reconnect, and errors).
+    /// </summary>
+    public const string SystemMessageColorHex = "#949BA8";
+
     public static readonly IReadOnlyList<NamedPortColor> Presets =
     [
         new("Sky Blue", "#60A5FA"),
@@ -23,7 +29,7 @@ public static partial class PortColorPalette
         new("Pink", "#F472B6"),
         new("Teal", "#2DD4BF"),
         new("Lemon", "#FDE047"),
-        new("Silver", "#E4E4E7")
+        new("Soft Rose", "#FDA4AF")
     ];
 
     public static string DefaultColorHex => Presets[0].Hex;

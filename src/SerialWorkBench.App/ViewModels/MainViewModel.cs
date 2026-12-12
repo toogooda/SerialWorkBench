@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SerialWorkBench.Core.Filtering;
@@ -25,9 +24,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, DeviceProfile> _profilesById;
     private readonly ConcurrentDictionary<string, PortStreamMetadata> _streamMetadataById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, TerminalLineViewModel> _terminalLinesById = new();
+    private readonly Dictionary<string, string> _awaitingReconnectPreviousPort = new(StringComparer.OrdinalIgnoreCase);
 
     private List<DetectedSerialDevice> _allDetectedDevices = [];
-    private CancellationTokenSource? _simulationCts;
     private bool _disposed;
 
     public event Action<PortItemViewModel>? OpenPortSettingsRequested;
@@ -52,13 +51,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _autoScrollEnabled = true;
 
     [ObservableProperty]
-    private bool _isSimulating;
+    private bool _isAllPaused;
 
-    public int DetectedPortCount => Ports.Count;
+    public int DetectedPortCount => Ports.Count(p => p.IsPresent);
+    public int OfflinePortCount => Ports.Count(p => !p.IsPresent);
     public int TotalDetectedPortCount => _allDetectedDevices.Count;
     public int HiddenPortCount => Math.Max(0, TotalDetectedPortCount - DetectedPortCount);
     public bool HasHiddenPorts => HiddenPortCount > 0;
     public int ConnectedPortCount => Ports.Count(p => p.IsConnected);
+    public int WaitingPortCount => Ports.Count(p => p.IsWaitingBadgeVisible);
     public int TerminalLineCount => TerminalLines.Count;
     public bool HasTerminalLines => TerminalLines.Count > 0;
     public bool HasNoPorts => Ports.Count == 0;
@@ -69,7 +70,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string FilterButtonText => HasHiddenPorts
         ? $"Filter Settings... ({HiddenPortCount} hidden)"
         : "Filter Settings...";
-    public string SimulateButtonText => IsSimulating ? "Stop Sim" : "Simulate";
+    public string PauseAllButtonText => IsAllPaused ? "Resume" : "Pause All";
+    public string PauseAllTooltip => IsAllPaused
+        ? "Resume listening on all enabled COM ports"
+        : "Temporarily release all COM ports (useful while flashing firmware in PlatformIO)";
     public string LineGuardLabel => $"Receive-Only • Guard: {_terminalEngine.MaxLineLength} chars";
     public string ProfileStorePath => _profileStore.FilePath;
     public string FilterStorePath => _filterStore.FilePath;
@@ -119,6 +123,85 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PersistFilterConfig();
         RebuildVisiblePorts();
         DetectedDevicesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Returns compatible offline saved profiles (same VID:PID or chip family) that can be adopted
+    /// onto a live device (e.g. a CH340 moved to a new physical USB port).
+    /// </summary>
+    public IReadOnlyList<DeviceProfile> GetCompatibleOfflineProfilesFor(PortItemViewModel port)
+    {
+        if (!port.IsPresent)
+        {
+            return [];
+        }
+
+        var onlineIds = new HashSet<string>(
+            _allDetectedDevices.Select(d => d.Identity.StableId),
+            StringComparer.OrdinalIgnoreCase);
+
+        return DeviceProfileMatcher.FindCompatibleOfflineProfiles(port.Identity, _profilesById, onlineIds);
+    }
+
+    /// <summary>
+    /// Migrates an offline saved profile's alias, color, and serial settings onto an online device
+    /// and removes the old offline profile entry.
+    /// </summary>
+    public void AdoptOfflineProfile(PortItemViewModel targetPort, DeviceProfile sourceOfflineProfile)
+    {
+        if (!targetPort.IsPresent || targetPort.DeviceInfo is null)
+        {
+            return;
+        }
+
+        var adopted = DeviceProfileMatcher.AdoptProfile(sourceOfflineProfile, targetPort.DeviceInfo, targetPort.Identity);
+
+        // Remove old offline entry and replace target's profile
+        _profilesById.Remove(sourceOfflineProfile.StableId);
+        _awaitingReconnectPreviousPort.Remove(sourceOfflineProfile.StableId);
+        _profilesById[targetPort.StableId] = adopted;
+
+        targetPort.ApplyAdoptedProfile(adopted);
+        PersistProfiles();
+        RebuildVisiblePorts();
+
+        StatusMessage = $"Adopted profile '{adopted.DisplayName}' onto {targetPort.PortName}";
+    }
+
+    /// <summary>
+    /// Periodic 1-second UI-thread tick that gently retries connecting any online ports waiting
+    /// for auto-reconnect (e.g. during USB driver enumeration or transient busy windows).
+    /// </summary>
+    public void RetryPendingReconnects()
+    {
+        if (IsAllPaused)
+        {
+            return;
+        }
+
+        var anyChanged = false;
+        foreach (var port in Ports)
+        {
+            if (!port.IsPresent || !port.IsEnabled || !port.Settings.AutoReconnect || port.IsConnected)
+            {
+                continue;
+            }
+
+            if (!port.IsRetryingConnect && !_awaitingReconnectPreviousPort.ContainsKey(port.StableId))
+            {
+                continue;
+            }
+
+            if (TryConnectPort(port, isRetryAttempt: true))
+            {
+                anyChanged = true;
+            }
+        }
+
+        if (anyChanged)
+        {
+            UpdateCounters();
+        }
     }
 
     /// <summary>
@@ -188,28 +271,81 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var port = Ports.FirstOrDefault(p => p.StableId.Equals(args.DeviceId, StringComparison.OrdinalIgnoreCase));
         if (port is not null)
         {
-            port.SetConnectionState(args.State, args.Message);
-
             if (args.State == SerialConnectionState.Error)
             {
                 _terminalEngine.CloseActiveLine(port.StableId);
-                _terminalEngine.AppendSystemNote(
-                    port.StableId,
-                    GetPortLabel(port),
-                    port.ColorHex,
-                    $"[!] {args.Message}",
-                    DateTimeOffset.Now);
 
-                StatusMessage = args.Message ?? $"Error on {port.PortName}";
+                if (!IsAllPaused && port.IsEnabled && port.Settings.AutoReconnect)
+                {
+                    var isFirstNotice = _awaitingReconnectPreviousPort.TryAdd(port.StableId, port.PortName);
+                    port.SetRetrying(true, args.Message);
+
+                    if (isFirstNotice)
+                    {
+                        AppendPortNote(port, $"[~] {args.Message} — waiting to auto-reconnect...");
+                    }
+
+                    StatusMessage = $"Waiting to auto-reconnect {GetPortLabel(port)}...";
+                }
+                else
+                {
+                    port.SetConnectionState(SerialConnectionState.Error, args.Message);
+                    AppendPortNote(port, $"[!] {args.Message}");
+
+                    StatusMessage = args.Message ?? $"Error on {port.PortName}";
+                }
             }
             else if (args.State == SerialConnectionState.Disconnected)
             {
                 _terminalEngine.CloseActiveLine(port.StableId);
+                if (!port.IsRetryingConnect)
+                {
+                    port.SetConnectionState(SerialConnectionState.Disconnected);
+                }
             }
         }
         else if (args.State != SerialConnectionState.Connected)
         {
             _terminalEngine.CloseActiveLine(args.DeviceId);
+        }
+
+        UpdateCounters();
+    }
+
+    [RelayCommand]
+    private void TogglePauseAll()
+    {
+        IsAllPaused = !IsAllPaused;
+        OnPropertyChanged(nameof(PauseAllButtonText));
+        OnPropertyChanged(nameof(PauseAllTooltip));
+
+        if (IsAllPaused)
+        {
+            _sessionManager.DisconnectAll();
+            foreach (var port in Ports)
+            {
+                _terminalEngine.CloseActiveLine(port.StableId);
+                port.SetPaused(true);
+            }
+
+            AppendSystemMessage("All COM ports paused (released for firmware flashing)");
+
+            StatusMessage = "All ports paused — safe to flash firmware";
+        }
+        else
+        {
+            AppendSystemMessage("Resuming active COM ports...");
+
+            foreach (var port in Ports)
+            {
+                port.SetPaused(false);
+                if (port.IsPresent && port.IsEnabled)
+                {
+                    TryConnectPort(port, isRetryAttempt: false);
+                }
+            }
+
+            StatusMessage = $"Resumed • {ConnectedPortCount} port(s) connected";
         }
 
         UpdateCounters();
@@ -237,114 +373,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
-    private void ToggleSimulation()
-    {
-        if (IsSimulating)
-        {
-            StopSimulation();
-            StatusMessage = "Simulation stopped";
-        }
-        else
-        {
-            StartSimulation();
-            StatusMessage = "Streaming two overlapping simulated microcontrollers (character-by-character)...";
-        }
-    }
-
-    private void StartSimulation()
-    {
-        StopSimulation();
-        _simulationCts = new CancellationTokenSource();
-        var token = _simulationCts.Token;
-        IsSimulating = true;
-        OnPropertyChanged(nameof(SimulateButtonText));
-
-        _ = Task.Run(() => RunOverlapSimulationAsync(token), CancellationToken.None);
-    }
-
-    private void StopSimulation()
-    {
-        if (_simulationCts is not null)
-        {
-            try { _simulationCts.Cancel(); } catch { }
-            _simulationCts.Dispose();
-            _simulationCts = null;
-        }
-
-        if (IsSimulating)
-        {
-            IsSimulating = false;
-            OnPropertyChanged(nameof(SimulateButtonText));
-        }
-    }
-
-    private async Task RunOverlapSimulationAsync(CancellationToken token)
-    {
-        var gwMeta = new PortStreamMetadata("sim-gw", "Sim-GW", "#60A5FA", SerialLineEndingMode.CrLfOrLf);
-        var nodeMeta = new PortStreamMetadata("sim-node", "Sim-Node", "#FBBF24", SerialLineEndingMode.CrLfOrLf);
-
-        var exchanges = new (string GwMsg, string NodeMsg)[]
-        {
-            ("TX ping seq=101 -> awaiting ACK from 0x02\r\n", "RX <- 0x01 ping seq=101 RSSI=-56dBm SNR=9.2 -> sending ACK\r\n"),
-            ("RX ACK seq=101 ok (rtt=14ms) | queue=0\r\n", "SLEEP entering deep-sleep for 500ms (Vbat=3.94V)\r\n"),
-            ("SYNC beacon epoch=4821 ch=915.2MHz sf=7\r\n", "WAKE sensor temp=23.6C hum=47.8% -> TX telemetry\r\n")
-        };
-
-        var seq = 0;
-        try
-        {
-            while (!token.IsCancellationRequested)
-            {
-                var (gwText, nodeText) = exchanges[seq % exchanges.Length];
-                seq++;
-
-                // Stream both microcontrollers concurrently character-by-character with overlapping windows
-                var gwTask = StreamCharsAsync(gwText, gwMeta, initialDelayMs: 0, charDelayMs: 28, token);
-                var nodeTask = StreamCharsAsync(nodeText, nodeMeta, initialDelayMs: 140, charDelayMs: 22, token);
-
-                await Task.WhenAll(gwTask, nodeTask).ConfigureAwait(false);
-                await Task.Delay(550, token).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal stop
-        }
-        finally
-        {
-            _terminalEngine.CloseActiveLine(gwMeta.DeviceId);
-            _terminalEngine.CloseActiveLine(nodeMeta.DeviceId);
-        }
-    }
-
-    private async Task StreamCharsAsync(
-        string message,
-        PortStreamMetadata metadata,
-        int initialDelayMs,
-        int charDelayMs,
-        CancellationToken token)
-    {
-        if (initialDelayMs > 0)
-        {
-            await Task.Delay(initialDelayMs, token).ConfigureAwait(false);
-        }
-
-        foreach (var ch in message)
-        {
-            token.ThrowIfCancellationRequested();
-            var bytes = Encoding.UTF8.GetBytes([ch]);
-            _terminalEngine.IngestBytes(bytes, DateTimeOffset.Now, metadata);
-            await Task.Delay(charDelayMs, token).ConfigureAwait(false);
-        }
-    }
-
     private void RebuildVisiblePorts()
     {
         var existingById = Ports.ToDictionary(p => p.StableId, StringComparer.OrdinalIgnoreCase);
-        var updatedList = new List<PortItemViewModel>(_allDetectedDevices.Count);
-        var visibleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var anyNewProfileCreated = false;
+        var onlineList = new List<PortItemViewModel>(_allDetectedDevices.Count);
+        var allDetectedIds = new HashSet<string>(
+            _allDetectedDevices.Select(d => d.Identity.StableId),
+            StringComparer.OrdinalIgnoreCase);
+        var visibleOnlineIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var anyProfileChanged = false;
 
         foreach (var entry in _allDetectedDevices)
         {
@@ -354,25 +391,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (!decision.IsVisible)
             {
+                // If it was previously open before being filtered out, cleanly close it
+                if (_sessionManager.GetState(identity.StableId) == SerialConnectionState.Connected)
+                {
+                    _sessionManager.Disconnect(identity.StableId);
+                    _terminalEngine.CloseActiveLine(identity.StableId);
+                    if (existingById.TryGetValue(identity.StableId, out var hiddenVm))
+                    {
+                        AppendPortNote(hiddenVm, $"[-] Disconnected ({device.PortName} — hidden by filter)");
+                    }
+                }
+                else
+                {
+                    _sessionManager.Disconnect(identity.StableId);
+                    _terminalEngine.CloseActiveLine(identity.StableId);
+                }
+
+                _awaitingReconnectPreviousPort.Remove(identity.StableId);
                 continue;
             }
 
-            visibleIds.Add(identity.StableId);
+            visibleOnlineIds.Add(identity.StableId);
 
             if (existingById.TryGetValue(identity.StableId, out var existingVm))
             {
+                var wasOffline = !existingVm.IsPresent;
+                var previousComPort = existingVm.PortName;
                 existingVm.UpdateHardwareSnapshot(device, identity);
+                existingVm.SetPaused(IsAllPaused);
+
                 _profilesById[identity.StableId] = existingVm.ToProfile();
                 UpdateStreamMetadata(existingVm);
-                SyncSessionStateForPort(existingVm);
-                updatedList.Add(existingVm);
+
+                if (wasOffline && existingVm.IsEnabled && existingVm.Settings.AutoReconnect && !IsAllPaused)
+                {
+                    _awaitingReconnectPreviousPort.TryAdd(existingVm.StableId, previousComPort);
+                    TryConnectPort(existingVm, isRetryAttempt: false);
+                }
+                else if (existingVm.IsEnabled && !IsAllPaused && !existingVm.IsConnected)
+                {
+                    TryConnectPort(existingVm, isRetryAttempt: existingVm.IsRetryingConnect);
+                }
+
+                onlineList.Add(existingVm);
                 continue;
             }
 
-            if (!_profilesById.TryGetValue(identity.StableId, out var profile))
+            var profile = DeviceProfileMatcher.FindExactMatch(identity, _profilesById);
+            if (profile is null)
             {
                 var usedColors = _profilesById.Values.Select(p => p.ColorHex)
-                    .Concat(updatedList.Select(p => p.ColorHex));
+                    .Concat(onlineList.Select(p => p.ColorHex));
 
                 profile = new DeviceProfile
                 {
@@ -383,56 +452,119 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     IsEnabled = false,
                     IdentityTier = identity.Tier,
                     ChipFamily = identity.ChipFamily,
+                    Vid = identity.Vid,
+                    Pid = identity.Pid,
                     LastKnownPortName = device.PortName,
                     LastSeenUtc = DateTimeOffset.UtcNow
                 };
 
                 _profilesById[identity.StableId] = profile;
-                anyNewProfileCreated = true;
+                anyProfileChanged = true;
             }
             else
             {
+                var portChanged = !string.Equals(profile.LastKnownPortName, device.PortName, StringComparison.OrdinalIgnoreCase);
                 profile = profile with
                 {
                     LastKnownPortName = device.PortName,
                     ChipFamily = identity.ChipFamily,
                     IdentityTier = identity.Tier,
+                    Vid = identity.Vid ?? profile.Vid,
+                    Pid = identity.Pid ?? profile.Pid,
                     LastSeenUtc = DateTimeOffset.UtcNow
                 };
                 _profilesById[identity.StableId] = profile;
+                if (portChanged)
+                {
+                    anyProfileChanged = true;
+                }
             }
 
-            var vm = new PortItemViewModel(device, identity, profile, OnPortModified, OnOpenPortSettings);
+            var vm = new PortItemViewModel(device, identity, profile, OnPortModified, OnOpenPortSettings, OnForgetPort);
+            vm.SetPaused(IsAllPaused);
             UpdateStreamMetadata(vm);
-            SyncSessionStateForPort(vm);
-            updatedList.Add(vm);
+            if (vm.IsEnabled && !IsAllPaused)
+            {
+                TryConnectPort(vm, isRetryAttempt: false);
+            }
+
+            onlineList.Add(vm);
         }
 
-        // Disconnect any port that was unplugged or newly hidden by filter rules
-        foreach (var removed in existingById.Values)
+        // Build offline remembered cards for unplugged non-filtered profiles
+        var offlineList = new List<PortItemViewModel>();
+        foreach (var profile in _profilesById.Values.OrderByDescending(p => p.IsEnabled).ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase))
         {
-            if (!visibleIds.Contains(removed.StableId))
+            // Skip if currently detected (whether visible or filtered out)
+            if (allDetectedIds.Contains(profile.StableId))
             {
-                _sessionManager.Disconnect(removed.StableId);
-                _terminalEngine.CloseActiveLine(removed.StableId);
+                continue;
+            }
+
+            // Skip offline profiles that are hidden by filter rules or per-device overrides
+            if (IsOfflineProfileHidden(profile, FilterConfiguration))
+            {
+                continue;
+            }
+
+            if (existingById.TryGetValue(profile.StableId, out var existingVm))
+            {
+                var wasOnline = existingVm.IsPresent;
+                var lastPort = existingVm.PortName;
+
+                if (wasOnline)
+                {
+                    _sessionManager.Disconnect(existingVm.StableId);
+                    _terminalEngine.CloseActiveLine(existingVm.StableId);
+                    existingVm.MarkOffline();
+
+                    if (!IsAllPaused && existingVm.IsEnabled && existingVm.Settings.AutoReconnect)
+                    {
+                        if (_awaitingReconnectPreviousPort.TryAdd(existingVm.StableId, lastPort))
+                        {
+                            AppendPortNote(existingVm, $"[~] {lastPort} unplugged — waiting to auto-reconnect...");
+                        }
+                    }
+                    else if (wasOnline && existingVm.IsEnabled)
+                    {
+                        AppendPortNote(existingVm, $"[-] Disconnected ({lastPort} unplugged)");
+                    }
+                }
+
+                existingVm.SetPaused(IsAllPaused);
+                offlineList.Add(existingVm);
+            }
+            else
+            {
+                var offlineVm = PortItemViewModel.CreateOffline(profile, OnPortModified, OnOpenPortSettings, OnForgetPort);
+                offlineVm.SetPaused(IsAllPaused);
+                if (!IsAllPaused && offlineVm.IsEnabled && offlineVm.Settings.AutoReconnect)
+                {
+                    _awaitingReconnectPreviousPort.TryAdd(offlineVm.StableId, offlineVm.PortName);
+                }
+
+                offlineList.Add(offlineVm);
             }
         }
 
         Ports.Clear();
-        foreach (var item in updatedList)
+        foreach (var item in onlineList)
         {
             Ports.Add(item);
         }
 
-        if (anyNewProfileCreated)
+        foreach (var item in offlineList)
+        {
+            Ports.Add(item);
+        }
+
+        if (anyProfileChanged)
         {
             PersistProfiles();
         }
 
         UpdateCounters();
-        StatusMessage = HiddenPortCount > 0
-            ? $"Showing {Ports.Count} COM port(s) ({HiddenPortCount} hidden) • {ConnectedPortCount} connected"
-            : $"Detected {Ports.Count} COM port(s) • {ConnectedPortCount} connected";
+        StatusMessage = BuildStatusSummary();
     }
 
     private void OnPortModified(PortItemViewModel port)
@@ -450,34 +582,198 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        SyncSessionStateForPort(port);
+        if (!port.IsEnabled)
+        {
+            _awaitingReconnectPreviousPort.Remove(port.StableId);
+            port.SetRetrying(false);
+        }
+
+        if (port.IsPresent && !IsAllPaused)
+        {
+            SyncSessionStateForPort(port);
+        }
+        else if (!port.IsPresent)
+        {
+            if (!IsAllPaused && port.IsEnabled && port.Settings.AutoReconnect)
+            {
+                _awaitingReconnectPreviousPort.TryAdd(port.StableId, port.PortName);
+            }
+        }
+
         PersistProfiles();
         UpdateCounters();
+    }
+
+    private void OnForgetPort(PortItemViewModel port)
+    {
+        if (port.IsPresent)
+        {
+            return;
+        }
+
+        _sessionManager.Disconnect(port.StableId);
+        _awaitingReconnectPreviousPort.Remove(port.StableId);
+        _profilesById.Remove(port.StableId);
+        Ports.Remove(port);
+        PersistProfiles();
+        UpdateCounters();
+        StatusMessage = $"Forgot offline device '{port.DisplayName}'";
     }
 
     private void SyncSessionStateForPort(PortItemViewModel port)
     {
         if (port.IsEnabled)
         {
-            var ok = _sessionManager.Connect(port.StableId, port.PortName, port.Settings with { BaudRate = port.BaudRate }, out var err);
-            if (ok)
+            TryConnectPort(port, isRetryAttempt: false);
+        }
+        else
+        {
+            var wasConnected = port.IsConnected || _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
+            _sessionManager.Disconnect(port.StableId);
+            _terminalEngine.CloseActiveLine(port.StableId);
+            _awaitingReconnectPreviousPort.Remove(port.StableId);
+            port.SetRetrying(false);
+            port.SetConnectionState(SerialConnectionState.Disconnected);
+
+            if (wasConnected)
             {
-                port.SetConnectionState(SerialConnectionState.Connected);
+                AppendPortNote(port, $"[-] Disconnected ({port.PortName})");
+            }
+
+            StatusMessage = $"Disconnected {GetPortLabel(port)} ({port.PortName})";
+        }
+    }
+
+    private bool TryConnectPort(PortItemViewModel port, bool isRetryAttempt)
+    {
+        if (!port.IsPresent || IsAllPaused)
+        {
+            return false;
+        }
+
+        var wasConnected = port.IsConnected && _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
+        var settings = port.Settings with { BaudRate = port.BaudRate };
+        var ok = _sessionManager.Connect(port.StableId, port.PortName, settings, out var err);
+
+        if (ok)
+        {
+            port.SetConnectionState(SerialConnectionState.Connected);
+
+            if (_awaitingReconnectPreviousPort.Remove(port.StableId, out var prevPort))
+            {
+                var movedNote = !string.IsNullOrWhiteSpace(prevPort) &&
+                                !prevPort.Equals(port.PortName, StringComparison.OrdinalIgnoreCase)
+                    ? $" (was {prevPort})"
+                    : string.Empty;
+
+                AppendPortNote(port, $"[+] Reconnected on {port.PortName}{movedNote} @ {port.BaudRate} {port.FramingSummary}");
+                StatusMessage = $"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote}";
+            }
+            else if (!wasConnected)
+            {
+                AppendPortNote(port, $"[+] Connected ({port.PortName} @ {port.BaudRate} {port.FramingSummary})");
                 StatusMessage = $"Connected to {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})";
             }
             else
             {
-                port.SetConnectionState(SerialConnectionState.Error, err);
-                StatusMessage = err ?? $"Failed to open {port.PortName}";
+                StatusMessage = $"Updated {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})";
+            }
+
+            return true;
+        }
+
+        // Connection failed: if AutoReconnect is ON, enter quiet WAITING retry mode instead of spamming errors
+        if (port.Settings.AutoReconnect)
+        {
+            var isFirstNotice = _awaitingReconnectPreviousPort.TryAdd(port.StableId, port.PortName);
+            port.SetRetrying(true, err);
+
+            if (!isRetryAttempt && isFirstNotice && !string.IsNullOrWhiteSpace(err))
+            {
+                AppendPortNote(port, $"[~] {err} — retrying automatically...");
+                StatusMessage = $"{err} (retrying...)";
             }
         }
         else
         {
-            _sessionManager.Disconnect(port.StableId);
-            _terminalEngine.CloseActiveLine(port.StableId);
-            port.SetConnectionState(SerialConnectionState.Disconnected);
-            StatusMessage = $"Disconnected {GetPortLabel(port)} ({port.PortName})";
+            port.SetConnectionState(SerialConnectionState.Error, err);
+            AppendPortNote(port, $"[!] {err}");
+            StatusMessage = err ?? $"Failed to open {port.PortName}";
         }
+
+        return false;
+    }
+
+    private void AppendPortNote(PortItemViewModel port, string message)
+    {
+        _terminalEngine.AppendSystemNote(
+            port.StableId,
+            GetPortLabel(port),
+            port.ColorHex,
+            message,
+            DateTimeOffset.Now);
+    }
+
+    private void AppendSystemMessage(string message)
+    {
+        _terminalEngine.AppendSystemNote(
+            "system",
+            "System",
+            PortColorPalette.SystemMessageColorHex,
+            message,
+            DateTimeOffset.Now);
+    }
+
+    private bool IsOfflineProfileHidden(DeviceProfile profile, DeviceFilterConfiguration config)
+    {
+        var syntheticDevice = new SerialDeviceInfo
+        {
+            PortName = profile.LastKnownPortName ?? "COM0",
+            FriendlyName = profile.DisplayName,
+            Description = profile.ChipFamily,
+            BusReportedDescription = profile.ChipFamily
+        };
+
+        var syntheticIdentity = new DeviceIdentity
+        {
+            StableId = profile.StableId,
+            Tier = profile.IdentityTier,
+            Vid = profile.Vid,
+            Pid = profile.Pid,
+            ChipFamily = profile.ChipFamily,
+            Summary = string.Empty
+        };
+
+        return !DeviceFilterEvaluator.Evaluate(syntheticDevice, syntheticIdentity, config).IsVisible;
+    }
+
+    private string BuildStatusSummary()
+    {
+        if (IsAllPaused)
+        {
+            return "All ports paused — safe to flash firmware";
+        }
+
+        var parts = new List<string>
+        {
+            HiddenPortCount > 0
+                ? $"Showing {DetectedPortCount} online ({HiddenPortCount} hidden)"
+                : $"{DetectedPortCount} online"
+        };
+
+        if (OfflinePortCount > 0)
+        {
+            parts.Add($"{OfflinePortCount} offline");
+        }
+
+        parts.Add($"{ConnectedPortCount} connected");
+
+        if (WaitingPortCount > 0)
+        {
+            parts.Add($"{WaitingPortCount} waiting");
+        }
+
+        return string.Join(" • ", parts);
     }
 
     private void OnSerialDataReceived(object? sender, SerialDataReceivedEventArgs e)
@@ -531,10 +827,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void UpdateCounters()
     {
         OnPropertyChanged(nameof(DetectedPortCount));
+        OnPropertyChanged(nameof(OfflinePortCount));
         OnPropertyChanged(nameof(TotalDetectedPortCount));
         OnPropertyChanged(nameof(HiddenPortCount));
         OnPropertyChanged(nameof(HasHiddenPorts));
         OnPropertyChanged(nameof(ConnectedPortCount));
+        OnPropertyChanged(nameof(WaitingPortCount));
         OnPropertyChanged(nameof(HasNoPorts));
         OnPropertyChanged(nameof(EmptyPortsHeadline));
         OnPropertyChanged(nameof(EmptyPortsSubtitle));
@@ -563,7 +861,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
-        StopSimulation();
         _sessionManager.DataReceived -= OnSerialDataReceived;
         _sessionManager.StateChanged -= OnSerialStateChanged;
         _sessionManager.Dispose();
