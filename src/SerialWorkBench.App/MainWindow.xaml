@@ -325,12 +325,13 @@
                                     HorizontalAlignment="Center"
                                     Margin="24"
                                     Visibility="{Binding HasNoPorts, Converter={StaticResource BoolToVisConverter}}">
-                            <TextBlock Text="No COM ports detected"
+                            <TextBlock Text="{Binding EmptyPortsHeadline}"
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        HorizontalAlignment="Center"
+                                       TextAlignment="Center"
                                        Foreground="{StaticResource PrimaryTextBrush}" />
-                            <TextBlock Text="Plug in a USB microcontroller or serial adapter — it will appear here automatically."
+                            <TextBlock Text="{Binding EmptyPortsSubtitle}"
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"
@@ -346,10 +347,10 @@
                             BorderThickness="0,1,0,0">
                         <ui:Button HorizontalAlignment="Stretch"
                                    Appearance="Secondary"
-                                   Content="Filter Settings..."
+                                   Content="{Binding FilterButtonText}"
                                    Icon="{ui:SymbolIcon Filter20}"
-                                   Command="{Binding OpenFilterSettingsPlaceholderCommand}"
-                                   ToolTip="Interactive device filter window (Phase 2)" />
+                                   Command="{Binding OpenFilterSettingsCommand}"
+                                   ToolTip="Configure which COM devices appear in this panel" />
                     </Border>
                 </Grid>
             </Border>

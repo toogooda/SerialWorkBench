@@ -1,8 +1,10 @@
 {
   "trackId": "phase-1-dark-ui-shell-port-panel",
   "title": "Phase 1: Modern Dark UI Shell & Live Port Panel",
-  "status": "in_progress",
+  "status": "completed",
   "branch": "feat/phase-1-dark-ui-shell-port-panel",
   "githubIssue": 2,
-  "createdAt": "2026-12-13"
+  "pullRequest": 8,
+  "createdAt": "2026-12-13",
+  "completedAt": "2026-12-13"
 }
