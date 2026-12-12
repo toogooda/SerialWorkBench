@@ -26,7 +26,7 @@
         <!-- Main Split Workspace -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="350" MinWidth="270" MaxWidth="520" />
+                <ColumnDefinition Width="360" MinWidth="280" MaxWidth="520" />
                 <ColumnDefinition Width="4" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -105,12 +105,13 @@
                                                 <Border Grid.Column="0"
                                                         CornerRadius="7,0,0,7"
                                                         Background="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}"
-                                                        Opacity="{Binding IsEnabled, Converter={StaticResource BoolToOpacityConverter}}" />
+                                                        Opacity="{Binding IsConnected, Converter={StaticResource BoolToOpacityConverter}}" />
 
                                                 <Grid Grid.Column="1" Margin="10,8,10,9">
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="6" />
+                                                        <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
 
@@ -243,12 +244,13 @@
                                                         <ui:ToggleSwitch Grid.Column="2"
                                                                          IsChecked="{Binding IsEnabled, Mode=TwoWay}"
                                                                          VerticalAlignment="Center"
-                                                                         ToolTip="Turn port listening ON or OFF" />
+                                                                         ToolTip="Connect or disconnect this COM port" />
                                                     </Grid>
 
-                                                    <!-- Row 2: COM Badge | Chip/Framing | Baud Dropdown | Settings Gear -->
+                                                    <!-- Row 2: COM Badge | LIVE Pill | Chip/Framing | Baud Dropdown | Settings Gear -->
                                                     <Grid Grid.Row="2">
                                                         <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
@@ -260,7 +262,7 @@
                                                                 Background="{StaticResource PillBackgroundBrush}"
                                                                 CornerRadius="4"
                                                                 Padding="6,2"
-                                                                Margin="0,0,6,0"
+                                                                Margin="0,0,5,0"
                                                                 VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding PortName}"
                                                                        FontFamily="Cascadia Mono, Consolas"
@@ -269,8 +271,22 @@
                                                                        Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}" />
                                                         </Border>
 
+                                                        <!-- LIVE indicator dot -->
+                                                        <Border Grid.Column="1"
+                                                                Background="#163329"
+                                                                CornerRadius="4"
+                                                                Padding="5,2"
+                                                                Margin="0,0,5,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisConverter}}">
+                                                            <TextBlock Text="LIVE"
+                                                                       FontSize="9"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#34D399" />
+                                                        </Border>
+
                                                         <!-- Chip Family & Framing -->
-                                                        <StackPanel Grid.Column="1"
+                                                        <StackPanel Grid.Column="2"
                                                                     Orientation="Horizontal"
                                                                     VerticalAlignment="Center"
                                                                     Margin="0,0,6,0">
@@ -278,7 +294,7 @@
                                                                        FontSize="11"
                                                                        Foreground="{StaticResource MutedTextBrush}"
                                                                        TextTrimming="CharacterEllipsis"
-                                                                       MaxWidth="96" />
+                                                                       MaxWidth="86" />
                                                             <TextBlock Text=" • "
                                                                        FontSize="11"
                                                                        Foreground="#555C6E" />
@@ -289,7 +305,7 @@
                                                         </StackPanel>
 
                                                         <!-- Quick Baud Rate Selector -->
-                                                        <ComboBox Grid.Column="2"
+                                                        <ComboBox Grid.Column="3"
                                                                   Width="92"
                                                                   Height="28"
                                                                   Padding="6,2"
@@ -304,7 +320,7 @@
                                                                   ToolTip="Baud rate (bps)" />
 
                                                         <!-- Advanced Serial Settings Gear -->
-                                                        <ui:Button Grid.Column="3"
+                                                        <ui:Button Grid.Column="4"
                                                                    Command="{Binding OpenSettingsCommand}"
                                                                    Appearance="Transparent"
                                                                    Padding="6"
@@ -312,6 +328,19 @@
                                                                    ToolTip="Advanced serial settings (data bits, parity, stop bits, flow control, DTR/RTS)"
                                                                    Icon="{ui:SymbolIcon Settings20}" />
                                                     </Grid>
+
+                                                    <!-- Row 3: Connection Error Banner (only when error occurs) -->
+                                                    <Border Grid.Row="3"
+                                                            Background="#351A22"
+                                                            CornerRadius="4"
+                                                            Padding="7,3"
+                                                            Margin="0,6,0,0"
+                                                            Visibility="{Binding HasConnectionError, Converter={StaticResource BoolToVisConverter}}">
+                                                        <TextBlock Text="{Binding ConnectionError}"
+                                                                   FontSize="11"
+                                                                   Foreground="#FB7185"
+                                                                   TextWrapping="Wrap" />
+                                                    </Border>
                                                 </Grid>
                                             </Grid>
                                         </Border>
@@ -363,7 +392,7 @@
                           Background="Transparent"
                           Cursor="SizeWE" />
 
-            <!-- RIGHT PANE: Terminal Area -->
+            <!-- RIGHT PANE: Live Interleaved Multi-Port Terminal -->
             <Border Grid.Column="2"
                     Background="{StaticResource TerminalBackgroundBrush}"
                     BorderBrush="{StaticResource SubtleBorderBrush}"
@@ -397,71 +426,157 @@
                                         Padding="7,2"
                                         Margin="10,0,0,0"
                                         VerticalAlignment="Center">
-                                    <TextBlock Text="Receive-Only • Guard: 512 chars"
+                                    <TextBlock Text="{Binding LineGuardLabel}"
                                                FontSize="11"
                                                Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                                <Border Background="{StaticResource PillBackgroundBrush}"
+                                        CornerRadius="4"
+                                        Padding="7,2"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock FontFamily="Cascadia Mono, Consolas"
+                                               FontSize="11"
+                                               Foreground="{StaticResource MutedTextBrush}">
+                                        <Run Text="{Binding TerminalLineCount, Mode=OneWay}" />
+                                        <Run Text=" lines" />
+                                    </TextBlock>
                                 </Border>
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <ui:Button Content="Auto-Scroll"
+                                <ui:Button Content="{Binding SimulateButtonText}"
                                            Appearance="Secondary"
                                            Padding="10,5"
                                            FontSize="12"
                                            Margin="0,0,6,0"
-                                           IsEnabled="False"
-                                           ToolTip="Live auto-scroll activates in Phase 3" />
+                                           Command="{Binding ToggleSimulationCommand}"
+                                           ToolTip="Stream two overlapping simulated microcontrollers to test interleaved character-by-character lines" />
+
+                                <ToggleButton IsChecked="{Binding AutoScrollEnabled, Mode=TwoWay}"
+                                              Padding="10,5"
+                                              FontSize="12"
+                                              Margin="0,0,6,0"
+                                              Cursor="Hand"
+                                              ToolTip="Follow live output at the bottom (auto-pauses when scrolling up)">
+                                    <ToggleButton.Style>
+                                        <Style TargetType="ToggleButton">
+                                            <Setter Property="Background" Value="#252936" />
+                                            <Setter Property="Foreground" Value="#C7CDD9" />
+                                            <Setter Property="BorderBrush" Value="#383E50" />
+                                            <Setter Property="BorderThickness" Value="1" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ToggleButton">
+                                                        <Border Background="{TemplateBinding Background}"
+                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                CornerRadius="4"
+                                                                Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter Property="Background" Value="#163329" />
+                                                    <Setter Property="Foreground" Value="#34D399" />
+                                                    <Setter Property="BorderBrush" Value="#265A48" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ToggleButton.Style>
+                                    <TextBlock Text="Auto-Scroll" />
+                                </ToggleButton>
+
                                 <ui:Button Content="Clear"
                                            Appearance="Secondary"
                                            Padding="10,5"
                                            FontSize="12"
-                                           IsEnabled="False"
-                                           ToolTip="Terminal streaming activates in Phase 3" />
+                                           Command="{Binding ClearTerminalCommand}"
+                                           ToolTip="Clear terminal output" />
                             </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- Terminal Canvas (Phase 1 Color Readability Preview) -->
+                    <!-- Virtualized Live Terminal ListBox -->
                     <Grid Grid.Row="1">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Auto"
-                                      Padding="16,14"
-                                      Visibility="{Binding HasActivePorts, Converter={StaticResource BoolToVisConverter}}">
-                            <StackPanel>
-                                <TextBlock Text="// Phase 1 Live Full-Line Color Preview (live UART streaming arrives in Phase 3)"
-                                           FontFamily="Cascadia Mono, Consolas, Courier New"
-                                           FontSize="12"
-                                           Foreground="#5A6275"
-                                           Margin="0,0,0,10" />
+                        <ListBox x:Name="TerminalListBox"
+                                 ItemsSource="{Binding TerminalLines}"
+                                 Background="{StaticResource TerminalBackgroundBrush}"
+                                 BorderThickness="0"
+                                 Padding="12,10"
+                                 SelectionMode="Extended"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.ScrollUnit="Pixel"
+                                 ScrollViewer.CanContentScroll="True"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.ScrollChanged="TerminalListBox_ScrollChanged"
+                                 KeyDown="TerminalListBox_KeyDown">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="4,1.5" />
+                                    <Setter Property="Margin" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="RowBorder"
+                                                        Background="{TemplateBinding Background}"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        CornerRadius="3">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="#243047" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="#171B24" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
 
-                                <ItemsControl ItemsSource="{Binding PreviewLines}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock FontFamily="Cascadia Mono, Consolas, Courier New"
-                                                       FontSize="13"
-                                                       Margin="0,0,0,4"
-                                                       Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}">
-                                                <Run Text="{Binding Timestamp, Mode=OneWay}" />
-                                                <Run Text="  " />
-                                                <Run Text="{Binding PortLabel, Mode=OneWay}" FontWeight="SemiBold" />
-                                                <Run Text=" " />
-                                                <Run Text="{Binding Message, Mode=OneWay}" />
-                                            </TextBlock>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </ScrollViewer>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal"
+                                                TextElement.FontFamily="Cascadia Mono, Consolas, Courier New"
+                                                TextElement.FontSize="13"
+                                                TextElement.Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}">
+                                        <TextBlock Text="{Binding TimestampText, Mode=OneWay}"
+                                                   Opacity="0.72"
+                                                   Margin="0,0,10,0" />
+                                        <TextBlock Text="{Binding FormattedPortTag, Mode=OneWay}"
+                                                   FontWeight="SemiBold"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding Text, Mode=OneWay}" />
+                                        <TextBlock Text="▌"
+                                                   Opacity="0.55"
+                                                   Visibility="{Binding IsOpenLive, Converter={StaticResource BoolToVisConverter}}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
 
-                        <!-- Empty Terminal State when no ports toggled ON -->
+                        <!-- Empty Terminal State -->
                         <StackPanel VerticalAlignment="Center"
                                     HorizontalAlignment="Center"
-                                    MaxWidth="420">
+                                    MaxWidth="440"
+                                    IsHitTestVisible="False">
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasActivePorts}" Value="False">
+                                        <DataTrigger Binding="{Binding HasTerminalLines}" Value="False">
                                             <Setter Property="Visibility" Value="Visible" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -473,7 +588,7 @@
                                        FontWeight="SemiBold"
                                        HorizontalAlignment="Center"
                                        Foreground="{StaticResource PrimaryTextBrush}" />
-                            <TextBlock Text="Toggle one or more COM ports ON in the left panel to preview their full-line dark-theme colors. Rename devices, pick colors, adjust baud rates, or open ⚙ settings — changes persist automatically."
+                            <TextBlock Text="Toggle one or more COM ports ON in the left panel to begin receiving live serial output, or click Simulate in the toolbar to preview concurrent character-by-character lines."
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"
