@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SerialWorkBench.Core.Filtering;
 using SerialWorkBench.Core.Identity;
 using SerialWorkBench.Core.Models;
 using SerialWorkBench.Core.Persistence;
@@ -9,14 +10,22 @@ using SerialWorkBench.Hardware.Discovery;
 namespace SerialWorkBench.App.ViewModels;
 
 public sealed record PreviewTerminalLine(string Timestamp, string PortLabel, string Message, string ColorHex);
+public sealed record DetectedSerialDevice(SerialDeviceInfo DeviceInfo, DeviceIdentity Identity);
 
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly ISerialPortEnumerator _enumerator;
     private readonly IDeviceProfileStore _profileStore;
+    private readonly IFilterConfigStore _filterStore;
     private readonly Dictionary<string, DeviceProfile> _profilesById;
+    private List<DetectedSerialDevice> _allDetectedDevices = [];
 
     public event Action<PortItemViewModel>? OpenPortSettingsRequested;
+    public event Action? OpenFilterSettingsRequested;
+    public event EventHandler? DetectedDevicesChanged;
+
+    public DeviceFilterConfiguration FilterConfiguration { get; private set; }
+    public IReadOnlyList<DetectedSerialDevice> AllDetectedDevices => _allDetectedDevices;
 
     public ObservableCollection<PortItemViewModel> Ports { get; } = [];
     public ObservableCollection<PreviewTerminalLine> PreviewLines { get; } = [];
@@ -31,16 +40,32 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _autoScrollEnabled = true;
 
     public int DetectedPortCount => Ports.Count;
+    public int TotalDetectedPortCount => _allDetectedDevices.Count;
+    public int HiddenPortCount => Math.Max(0, TotalDetectedPortCount - DetectedPortCount);
+    public bool HasHiddenPorts => HiddenPortCount > 0;
     public int ActivePortCount => Ports.Count(p => p.IsEnabled);
     public bool HasActivePorts => ActivePortCount > 0;
     public bool HasNoPorts => Ports.Count == 0;
+    public string EmptyPortsHeadline => HasHiddenPorts ? "All detected ports are filtered out" : "No COM ports detected";
+    public string EmptyPortsSubtitle => HasHiddenPorts
+        ? $"{HiddenPortCount} COM device(s) are currently hidden by your filter rules. Open Filter Settings to adjust visibility."
+        : "Plug in a USB microcontroller or serial adapter — it will appear here automatically.";
+    public string FilterButtonText => HasHiddenPorts
+        ? $"Filter Settings... ({HiddenPortCount} hidden)"
+        : "Filter Settings...";
     public string ProfileStorePath => _profileStore.FilePath;
+    public string FilterStorePath => _filterStore.FilePath;
 
-    public MainViewModel(ISerialPortEnumerator enumerator, IDeviceProfileStore profileStore)
+    public MainViewModel(
+        ISerialPortEnumerator enumerator,
+        IDeviceProfileStore profileStore,
+        IFilterConfigStore filterStore)
     {
         _enumerator = enumerator;
         _profileStore = profileStore;
+        _filterStore = filterStore;
         _profilesById = new Dictionary<string, DeviceProfile>(_profileStore.LoadAll(), StringComparer.OrdinalIgnoreCase);
+        FilterConfiguration = _filterStore.Load();
 
         RefreshPorts();
     }
@@ -48,14 +73,47 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void RefreshPorts()
     {
-        var detected = _enumerator.EnumeratePorts();
+        var rawDevices = _enumerator.EnumeratePorts();
+        _allDetectedDevices = rawDevices
+            .Select(d => new DetectedSerialDevice(d, DeviceIdentityResolver.Resolve(d)))
+            .ToList();
+
+        RebuildVisiblePorts();
+        DetectedDevicesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void NotifyFilterConfigurationChanged(bool resetToDefaults = false)
+    {
+        if (resetToDefaults)
+        {
+            FilterConfiguration = DeviceFilterConfiguration.CreateDefault();
+        }
+
+        PersistFilterConfig();
+        RebuildVisiblePorts();
+        DetectedDevicesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void OpenFilterSettings()
+        => OpenFilterSettingsRequested?.Invoke();
+
+    private void RebuildVisiblePorts()
+    {
         var existingById = Ports.ToDictionary(p => p.StableId, StringComparer.OrdinalIgnoreCase);
-        var updatedList = new List<PortItemViewModel>(detected.Count);
+        var updatedList = new List<PortItemViewModel>(_allDetectedDevices.Count);
         var anyNewProfileCreated = false;
 
-        foreach (var device in detected)
+        foreach (var entry in _allDetectedDevices)
         {
-            var identity = DeviceIdentityResolver.Resolve(device);
+            var device = entry.DeviceInfo;
+            var identity = entry.Identity;
+            var decision = DeviceFilterEvaluator.Evaluate(device, identity, FilterConfiguration);
+
+            if (!decision.IsVisible)
+            {
+                continue;
+            }
 
             if (existingById.TryGetValue(identity.StableId, out var existingVm))
             {
@@ -102,7 +160,6 @@ public sealed partial class MainViewModel : ObservableObject
             updatedList.Add(vm);
         }
 
-        // Synchronize ObservableCollection in order
         Ports.Clear();
         foreach (var item in updatedList)
         {
@@ -115,13 +172,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         UpdateCountersAndPreview();
-        StatusMessage = $"Detected {Ports.Count} COM port(s) • {ActivePortCount} active";
-    }
-
-    [RelayCommand]
-    private void OpenFilterSettingsPlaceholder()
-    {
-        StatusMessage = "Interactive Device Filter window is scheduled for Phase 2.";
+        StatusMessage = HiddenPortCount > 0
+            ? $"Showing {Ports.Count} COM port(s) ({HiddenPortCount} hidden) • {ActivePortCount} active"
+            : $"Detected {Ports.Count} COM port(s) • {ActivePortCount} active";
     }
 
     private void OnPortModified(PortItemViewModel port)
@@ -147,12 +200,30 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    private void PersistFilterConfig()
+    {
+        try
+        {
+            _filterStore.Save(FilterConfiguration);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Warning: Could not save filter config ({ex.Message})";
+        }
+    }
+
     private void UpdateCountersAndPreview()
     {
         OnPropertyChanged(nameof(DetectedPortCount));
+        OnPropertyChanged(nameof(TotalDetectedPortCount));
+        OnPropertyChanged(nameof(HiddenPortCount));
+        OnPropertyChanged(nameof(HasHiddenPorts));
         OnPropertyChanged(nameof(ActivePortCount));
         OnPropertyChanged(nameof(HasActivePorts));
         OnPropertyChanged(nameof(HasNoPorts));
+        OnPropertyChanged(nameof(EmptyPortsHeadline));
+        OnPropertyChanged(nameof(EmptyPortsSubtitle));
+        OnPropertyChanged(nameof(FilterButtonText));
 
         PreviewLines.Clear();
         var activePorts = Ports.Where(p => p.IsEnabled).ToList();

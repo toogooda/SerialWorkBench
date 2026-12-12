@@ -20,4 +20,4 @@
 - [x] Add xUnit tests for `PortColorPalette` (including WCAG contrast checks) and `JsonDeviceProfileStore` (24/24 total passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] Manual user verification confirmed (dark Fluent UI, hot-plugging, inline editing, color contrast, settings dialog, and restart persistence).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #8).

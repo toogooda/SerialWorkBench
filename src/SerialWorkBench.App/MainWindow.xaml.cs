@@ -1,5 +1,4 @@
 ﻿using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using SerialWorkBench.App.ViewModels;
@@ -15,6 +14,7 @@ public partial class MainWindow : FluentWindow
     private readonly MainViewModel _viewModel;
     private readonly WindowsDeviceChangeMonitor _deviceMonitor;
     private HwndSource? _hwndSource;
+    private FilterSettingsWindow? _filterWindow;
 
     public MainWindow()
     {
@@ -22,8 +22,10 @@ public partial class MainWindow : FluentWindow
 
         _viewModel = new MainViewModel(
             new WindowsSerialPortEnumerator(),
-            new JsonDeviceProfileStore());
+            new JsonDeviceProfileStore(),
+            new JsonFilterConfigStore());
         _viewModel.OpenPortSettingsRequested += OnOpenPortSettingsRequested;
+        _viewModel.OpenFilterSettingsRequested += OnOpenFilterSettingsRequested;
 
         DataContext = _viewModel;
 
@@ -46,9 +48,11 @@ public partial class MainWindow : FluentWindow
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.OpenPortSettingsRequested -= OnOpenPortSettingsRequested;
+        _viewModel.OpenFilterSettingsRequested -= OnOpenFilterSettingsRequested;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
         _hwndSource?.RemoveHook(WndProc);
         _deviceMonitor.Dispose();
+        _filterWindow?.Close();
         base.OnClosed(e);
     }
 
@@ -79,6 +83,28 @@ public partial class MainWindow : FluentWindow
         {
             port.ApplySettings(settingsVm.BuildSettings());
         }
+    }
+
+    private void OnOpenFilterSettingsRequested()
+    {
+        if (_filterWindow is not null)
+        {
+            if (_filterWindow.WindowState == WindowState.Minimized)
+            {
+                _filterWindow.WindowState = WindowState.Normal;
+            }
+
+            _filterWindow.Activate();
+            return;
+        }
+
+        var vm = new FilterSettingsViewModel(_viewModel);
+        _filterWindow = new FilterSettingsWindow(vm)
+        {
+            Owner = this
+        };
+        _filterWindow.Closed += (_, _) => _filterWindow = null;
+        _filterWindow.Show();
     }
 
     private void PortNameTextBox_KeyDown(object sender, KeyEventArgs e)
