@@ -3,6 +3,11 @@ using SerialWorkBench.Core.Models;
 
 namespace SerialWorkBench.App.ViewModels;
 
+public sealed record OfflineProfileOption(string StableId, string Label, DeviceProfile Profile)
+{
+    public override string ToString() => Label;
+}
+
 public sealed partial class PortSettingsViewModel : ObservableObject
 {
     public string WindowTitle { get; }
@@ -13,6 +18,14 @@ public sealed partial class PortSettingsViewModel : ObservableObject
     public IReadOnlyList<SerialStopBits> StopBitsOptions { get; } = Enum.GetValues<SerialStopBits>();
     public IReadOnlyList<SerialHandshake> HandshakeOptions { get; } = Enum.GetValues<SerialHandshake>();
     public IReadOnlyList<SerialLineEndingMode> LineEndingOptions { get; } = Enum.GetValues<SerialLineEndingMode>();
+
+    public IReadOnlyList<OfflineProfileOption> CompatibleOfflineProfiles { get; }
+    public bool HasCompatibleOfflineProfiles => CompatibleOfflineProfiles.Count > 0;
+
+    [ObservableProperty]
+    private OfflineProfileOption? _selectedOfflineProfile;
+
+    public DeviceProfile? AdoptedOfflineProfile { get; private set; }
 
     [ObservableProperty]
     private int _baudRate;
@@ -41,10 +54,20 @@ public sealed partial class PortSettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _autoReconnect;
 
-    public PortSettingsViewModel(PortItemViewModel port)
+    public PortSettingsViewModel(
+        PortItemViewModel port,
+        IReadOnlyList<DeviceProfile>? compatibleOfflineProfiles = null)
     {
-        WindowTitle = $"Serial Settings — {port.DisplayName} ({port.PortName})";
+        WindowTitle = $"Serial Settings — {port.DisplayName} ({port.PortBadgeText})";
         DeviceSubtitle = $"{port.ChipFamily} • {port.Identity.Summary}";
+
+        CompatibleOfflineProfiles = (compatibleOfflineProfiles ?? [])
+            .Select(p => new OfflineProfileOption(
+                p.StableId,
+                $"{p.DisplayName} (was {p.LastKnownPortName ?? "unknown"} • {p.Settings.BaudRate} {p.Settings.FormatCompactSummary()})",
+                p))
+            .ToList();
+        _selectedOfflineProfile = CompatibleOfflineProfiles.FirstOrDefault();
 
         var s = port.Settings;
         _baudRate = port.BaudRate;
@@ -56,6 +79,17 @@ public sealed partial class PortSettingsViewModel : ObservableObject
         _rtsEnable = s.RtsEnable;
         _lineEndingMode = s.LineEndingMode;
         _autoReconnect = s.AutoReconnect;
+    }
+
+    public bool TryMarkAdoptSelectedProfile()
+    {
+        if (SelectedOfflineProfile is null)
+        {
+            return false;
+        }
+
+        AdoptedOfflineProfile = SelectedOfflineProfile.Profile;
+        return true;
     }
 
     public SerialPortSettings BuildSettings() => new()

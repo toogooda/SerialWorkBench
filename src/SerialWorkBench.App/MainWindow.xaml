@@ -72,12 +72,21 @@
                                 </Border>
                             </StackPanel>
 
-                            <ui:Button Grid.Column="1"
-                                       Command="{Binding RefreshPortsCommand}"
-                                       ToolTip="Refresh COM ports"
-                                       Appearance="Transparent"
-                                       Padding="6"
-                                       Icon="{ui:SymbolIcon ArrowClockwise20}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Content="{Binding PauseAllButtonText}"
+                                           Command="{Binding TogglePauseAllCommand}"
+                                           ToolTip="{Binding PauseAllTooltip}"
+                                           Appearance="Secondary"
+                                           Padding="8,4"
+                                           FontSize="11"
+                                           Margin="0,0,4,0" />
+
+                                <ui:Button Command="{Binding RefreshPortsCommand}"
+                                           ToolTip="Refresh COM ports"
+                                           Appearance="Transparent"
+                                           Padding="6"
+                                           Icon="{ui:SymbolIcon ArrowClockwise20}" />
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -107,7 +116,9 @@
                                                         Background="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}"
                                                         Opacity="{Binding IsConnected, Converter={StaticResource BoolToOpacityConverter}}" />
 
-                                                <Grid Grid.Column="1" Margin="10,8,10,9">
+                                                <Grid Grid.Column="1"
+                                                      Margin="10,8,10,9"
+                                                      Opacity="{Binding CardContentOpacity}">
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="6" />
@@ -247,12 +258,13 @@
                                                                          ToolTip="Connect or disconnect this COM port" />
                                                     </Grid>
 
-                                                    <!-- Row 2: COM Badge | LIVE Pill | Chip/Framing | Baud Dropdown | Settings Gear -->
+                                                    <!-- Row 2: COM Badge | LIVE/WAIT/PAUSED/OFFLINE Pill | Chip/Framing | Baud Dropdown | Settings/Forget -->
                                                     <Grid Grid.Row="2">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
@@ -264,26 +276,59 @@
                                                                 Padding="6,2"
                                                                 Margin="0,0,5,0"
                                                                 VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding PortName}"
+                                                            <TextBlock Text="{Binding PortBadgeText}"
                                                                        FontFamily="Cascadia Mono, Consolas"
                                                                        FontSize="11"
                                                                        FontWeight="SemiBold"
                                                                        Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}" />
                                                         </Border>
 
-                                                        <!-- LIVE indicator dot -->
-                                                        <Border Grid.Column="1"
-                                                                Background="#163329"
-                                                                CornerRadius="4"
-                                                                Padding="5,2"
-                                                                Margin="0,0,5,0"
-                                                                VerticalAlignment="Center"
-                                                                Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisConverter}}">
-                                                            <TextBlock Text="LIVE"
-                                                                       FontSize="9"
-                                                                       FontWeight="Bold"
-                                                                       Foreground="#34D399" />
-                                                        </Border>
+                                                        <!-- State Pills (LIVE / WAITING / PAUSED / OFFLINE) -->
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Border Background="#163329"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="LIVE"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#34D399" />
+                                                            </Border>
+
+                                                            <Border Background="#382A12"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsWaitingBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="WAITING"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#FBBF24" />
+                                                            </Border>
+
+                                                            <Border Background="#172A45"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsPausedBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="PAUSED"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#60A5FA" />
+                                                            </Border>
+
+                                                            <Border Background="{StaticResource PillBackgroundBrush}"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsOfflineBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="OFFLINE"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                                            </Border>
+                                                        </StackPanel>
 
                                                         <!-- Chip Family & Framing -->
                                                         <StackPanel Grid.Column="2"
@@ -294,7 +339,7 @@
                                                                        FontSize="11"
                                                                        Foreground="{StaticResource MutedTextBrush}"
                                                                        TextTrimming="CharacterEllipsis"
-                                                                       MaxWidth="86" />
+                                                                       MaxWidth="78" />
                                                             <TextBlock Text=" • "
                                                                        FontSize="11"
                                                                        Foreground="#555C6E" />
@@ -306,7 +351,7 @@
 
                                                         <!-- Quick Baud Rate Selector -->
                                                         <ComboBox Grid.Column="3"
-                                                                  Width="92"
+                                                                  Width="88"
                                                                   Height="28"
                                                                   Padding="6,2"
                                                                   FontFamily="Cascadia Mono, Consolas"
@@ -316,17 +361,27 @@
                                                                   Text="{Binding BaudRateText, UpdateSourceTrigger=LostFocus}"
                                                                   SelectedItem="{Binding BaudRate, Mode=TwoWay}"
                                                                   VerticalAlignment="Center"
-                                                                  Margin="0,0,4,0"
+                                                                  Margin="0,0,2,0"
                                                                   ToolTip="Baud rate (bps)" />
 
                                                         <!-- Advanced Serial Settings Gear -->
                                                         <ui:Button Grid.Column="4"
                                                                    Command="{Binding OpenSettingsCommand}"
                                                                    Appearance="Transparent"
-                                                                   Padding="6"
+                                                                   Padding="5"
                                                                    VerticalAlignment="Center"
-                                                                   ToolTip="Advanced serial settings (data bits, parity, stop bits, flow control, DTR/RTS)"
+                                                                   ToolTip="Advanced serial settings (data bits, parity, stop bits, flow control, DTR/RTS, adopt offline profile)"
                                                                    Icon="{ui:SymbolIcon Settings20}" />
+
+                                                        <!-- Forget Offline Device Button -->
+                                                        <ui:Button Grid.Column="5"
+                                                                   Command="{Binding ForgetCommand}"
+                                                                   Appearance="Transparent"
+                                                                   Padding="5"
+                                                                   VerticalAlignment="Center"
+                                                                   Visibility="{Binding CanForget, Converter={StaticResource BoolToVisConverter}}"
+                                                                   ToolTip="Forget this offline device profile"
+                                                                   Icon="{ui:SymbolIcon Dismiss16}" />
                                                     </Grid>
 
                                                     <!-- Row 3: Connection Error Banner (only when error occurs) -->
@@ -445,14 +500,6 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <ui:Button Content="{Binding SimulateButtonText}"
-                                           Appearance="Secondary"
-                                           Padding="10,5"
-                                           FontSize="12"
-                                           Margin="0,0,6,0"
-                                           Command="{Binding ToggleSimulationCommand}"
-                                           ToolTip="Stream two overlapping simulated microcontrollers to test interleaved character-by-character lines" />
-
                                 <ToggleButton IsChecked="{Binding AutoScrollEnabled, Mode=TwoWay}"
                                               Padding="10,5"
                                               FontSize="12"
@@ -588,7 +635,7 @@
                                        FontWeight="SemiBold"
                                        HorizontalAlignment="Center"
                                        Foreground="{StaticResource PrimaryTextBrush}" />
-                            <TextBlock Text="Toggle one or more COM ports ON in the left panel to begin receiving live serial output, or click Simulate in the toolbar to preview concurrent character-by-character lines."
+                            <TextBlock Text="Toggle one or more COM ports ON in the left panel to begin receiving live interleaved serial output."
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"

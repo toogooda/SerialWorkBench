@@ -23,6 +23,7 @@ public sealed class PortColorPaletteTests
             var contrast = (lum + 0.05) / (bgLum + 0.05);
 
             Assert.True(contrast >= 7.0, $"Preset {preset.Name} ({preset.Hex}) has contrast {contrast:F2}, expected >= 7.0");
+            Assert.NotEqual(PortColorPalette.SystemMessageColorHex, normalized, StringComparer.OrdinalIgnoreCase);
         }
     }
 

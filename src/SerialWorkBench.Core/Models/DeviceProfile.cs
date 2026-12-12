@@ -12,6 +12,8 @@ public sealed record DeviceProfile
     public bool IsEnabled { get; init; } = false;
     public IdentityTier IdentityTier { get; init; } = IdentityTier.DeviceTypeFallback;
     public string ChipFamily { get; init; } = string.Empty;
+    public string? Vid { get; init; }
+    public string? Pid { get; init; }
     public string? LastKnownPortName { get; init; }
     public DateTimeOffset LastSeenUtc { get; init; } = DateTimeOffset.UtcNow;
 }

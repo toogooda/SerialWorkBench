@@ -19,4 +19,4 @@
 - [x] Write xUnit tests for `InterleavedTerminalEngine` (40/40 total tests passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] Manual user verification confirmed with FTDI (`COM7`) + both CH340 gateways (`COM16`, `COM17`) streaming concurrently.
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #10).
