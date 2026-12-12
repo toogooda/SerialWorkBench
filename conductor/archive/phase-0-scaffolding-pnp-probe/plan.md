@@ -21,4 +21,4 @@
 - [x] Run `dotnet build` and `dotnet test`.
 - [x] Execute `SerialWorkBench.Probe` against live workbench hardware (6 COM devices detected: PPK2 x2, FTDI FT232R, ST-LINK VCP, CH340 x2).
 - [x] Manual user verification confirmed (`SerialWorkBench.App` and `SerialWorkBench.Probe`).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #7).

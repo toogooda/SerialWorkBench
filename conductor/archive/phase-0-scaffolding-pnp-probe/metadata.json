@@ -1,8 +1,10 @@
 {
   "trackId": "phase-0-scaffolding-pnp-probe",
   "title": "Phase 0: Hardware ID Investigation & Solution Scaffolding",
-  "status": "in_progress",
+  "status": "completed",
   "branch": "feat/phase-0-scaffolding-pnp-probe",
   "githubIssue": 1,
-  "createdAt": "2026-12-13"
+  "pullRequest": 7,
+  "createdAt": "2026-12-13",
+  "completedAt": "2026-12-13"
 }
