@@ -35,6 +35,16 @@ public sealed class SerialPortStateChangedEventArgs(
     public string? Message { get; } = message;
 }
 
+public sealed class SerialFramingErrorEventArgs(
+    string deviceId,
+    string portName,
+    DateTimeOffset timestamp) : EventArgs
+{
+    public string DeviceId { get; } = deviceId;
+    public string PortName { get; } = portName;
+    public DateTimeOffset Timestamp { get; } = timestamp;
+}
+
 /// <summary>
 /// Manages concurrent receive-only serial port sessions keyed by hardware StableId.
 /// </summary>
@@ -42,8 +52,10 @@ public interface ISerialSessionManager : IDisposable
 {
     event EventHandler<SerialDataReceivedEventArgs>? DataReceived;
     event EventHandler<SerialPortStateChangedEventArgs>? StateChanged;
+    event EventHandler<SerialFramingErrorEventArgs>? FramingErrorReceived;
 
     bool Connect(string deviceId, string portName, SerialPortSettings settings, out string? errorMessage);
+    bool TrySwitchBaudRate(string deviceId, int newBaudRate);
     void Disconnect(string deviceId);
     void DisconnectAll();
     SerialConnectionState GetState(string deviceId);

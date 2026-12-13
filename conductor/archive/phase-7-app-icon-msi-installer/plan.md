@@ -14,4 +14,4 @@
 - [x] Update `README.md` with build and MSI installer instructions.
 - [x] Run `dotnet build` (0 warnings, 0 errors), `dotnet test` (61/61 passing), and build `dist/SerialWorkBench-1.0.0-win-x64.msi` (58.05 MB, 0 warnings, 0 errors).
 - [x] Manual user verification confirmed (MSI installation, seamless v1.0.1 in-place upgrade over v1.0.0 without uninstall, matching DB9 icon across Start Menu, Taskbar, Desktop, and title bar header).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #16).

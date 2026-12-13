@@ -21,6 +21,7 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
 
     public event EventHandler<SerialDataReceivedEventArgs>? DataReceived;
     public event EventHandler<SerialPortStateChangedEventArgs>? StateChanged;
+    public event EventHandler<SerialFramingErrorEventArgs>? FramingErrorReceived;
 
     public bool Connect(string deviceId, string portName, SerialPortSettings settings, out string? errorMessage)
     {
@@ -78,6 +79,7 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
         }
 
         var session = new ActiveSession(deviceId, portName, settings, serialPort);
+        serialPort.ErrorReceived += session.CreateErrorHandler(OnPortFramingOrParityError);
 
         lock (_gate)
         {
@@ -101,6 +103,40 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
         readerThread.Start();
 
         return true;
+    }
+
+    /// <summary>
+    /// Updates the baud rate live on an already-open port and discards any buffered garbled bytes
+    /// without toggling DTR/RTS (preventing unintended MCU resets during auto-baud probing).
+    /// </summary>
+    public bool TrySwitchBaudRate(string deviceId, int newBaudRate)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(deviceId) || newBaudRate <= 0)
+        {
+            return false;
+        }
+
+        ActiveSession? session;
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(deviceId, out session) || !session.Port.IsOpen || session.IsStopping)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            session.Port.BaudRate = newBaudRate;
+            session.Port.DiscardInBuffer();
+            session.UpdateBaudRate(newBaudRate);
+            return true;
+        }
+        catch
+        {
+            // Fallback for drivers that disallow live baud-rate mutation: reopen with new baud
+            return Connect(deviceId, session.PortName, session.Settings with { BaudRate = newBaudRate }, out _);
+        }
     }
 
     public void Disconnect(string deviceId)
@@ -234,6 +270,17 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
         }
     }
 
+    private void OnPortFramingOrParityError(ActiveSession session)
+    {
+        if (!_disposed && !session.IsStopping)
+        {
+            FramingErrorReceived?.Invoke(this, new SerialFramingErrorEventArgs(
+                session.DeviceId,
+                session.PortName,
+                DateTimeOffset.Now));
+        }
+    }
+
     private void RaiseStateChanged(string deviceId, string portName, SerialConnectionState state, string? message)
     {
         StateChanged?.Invoke(this, new SerialPortStateChangedEventArgs(deviceId, portName, state, message));
@@ -278,12 +325,30 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
         SerialPort port)
     {
         private int _stopped;
+        private SerialErrorReceivedEventHandler? _errorHandler;
 
         public string DeviceId { get; } = deviceId;
         public string PortName { get; } = portName;
-        public SerialPortSettings Settings { get; } = settings;
+        public SerialPortSettings Settings { get; private set; } = settings;
         public SerialPort Port { get; } = port;
         public bool IsStopping => Volatile.Read(ref _stopped) != 0;
+
+        public SerialErrorReceivedEventHandler CreateErrorHandler(Action<ActiveSession> onFramingOrParityError)
+        {
+            _errorHandler = (_, e) =>
+            {
+                if (e.EventType is SerialError.Frame or SerialError.RXParity)
+                {
+                    onFramingOrParityError(this);
+                }
+            };
+            return _errorHandler;
+        }
+
+        public void UpdateBaudRate(int newBaudRate)
+        {
+            Settings = Settings with { BaudRate = newBaudRate };
+        }
 
         public bool HasSameHardwareConfig(SerialPortSettings other) =>
             Settings.BaudRate == other.BaudRate &&
@@ -299,6 +364,11 @@ public sealed class SerialPortSessionManager : ISerialSessionManager
             if (Interlocked.Exchange(ref _stopped, 1) != 0)
             {
                 return;
+            }
+
+            if (_errorHandler is not null)
+            {
+                try { Port.ErrorReceived -= _errorHandler; } catch { }
             }
 
             try { if (Port.IsOpen) Port.Close(); } catch { }

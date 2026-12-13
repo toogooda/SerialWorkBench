@@ -1,12 +1,13 @@
 # SerialWorkBench — Conductor Tracks
 
 ## Active Tracks
-- [ ] `phase-7-app-icon-msi-installer` (#15) — Phase 7: App Icon & WiX MSI Installer
+- [ ] `phase-8-auto-baud-detection` (#17) — Phase 8: Standard-Rate Auto-Baud Detection
 
 ## Planned Tracks
 *(All planned roadmap phases active or completed!)*
 
 ## Archived Tracks
+- [x] `phase-7-app-icon-msi-installer` (#15, PR #16) — Phase 7: App Icon & WiX MSI Installer ([archive](archive/phase-7-app-icon-msi-installer/spec.md))
 - [x] `phase-6-auto-release-flashing` (#13, PR #14) — Phase 6: Auto-Release for Firmware Flashing ([archive](archive/phase-6-auto-release-flashing/spec.md))
 - [x] `phase-5-polish-and-qol` (#6, PR #12) — Phase 5: Developer Polish & Quality-of-Life Features ([archive](archive/phase-5-polish-and-qol/spec.md))
 - [x] `phase-4-hardware-identity-reconnect` (#5, PR #11) — Phase 4: Persistent Hardware Identity & Auto-Reconnect ([archive](archive/phase-4-hardware-identity-reconnect/spec.md))
