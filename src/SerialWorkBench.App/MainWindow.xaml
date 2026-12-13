@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="SerialWorkBench"
+                 Icon="pack://application:,,,/Assets/SerialWorkBench.ico"
                  Width="1280"
                  Height="780"
                  MinWidth="860"
@@ -19,33 +20,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Fluent Dark Title Bar with DB9 Serial Icon -->
+        <!-- Fluent Dark Title Bar with SerialWorkBench Icon -->
         <ui:TitleBar Grid.Row="0"
                      Height="36">
             <ui:TitleBar.Header>
                 <StackPanel Orientation="Horizontal"
                             VerticalAlignment="Center"
-                            Margin="14,0,0,0">
-                    <!-- Crisp DB9 Serial Port Connector Icon (same height as title text) -->
-                    <Viewbox Width="16" Height="13" Margin="0,1,8,0" VerticalAlignment="Center">
-                        <Canvas Width="20" Height="16">
-                            <Path Data="M 2.5,1.5 L 17.5,1.5 Q 19.2,1.5 18.8,3.2 L 17.2,12.5 Q 16.9,14.5 15.0,14.5 L 5.0,14.5 Q 3.1,14.5 2.8,12.5 L 1.2,3.2 Q 0.8,1.5 2.5,1.5 Z"
-                                  Stroke="#60A5FA"
-                                  StrokeThickness="1.6"
-                                  Fill="Transparent" />
-                            <!-- Top row: 5 pins -->
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="4.2" Canvas.Top="4.8" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="6.7" Canvas.Top="4.8" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="9.1" Canvas.Top="4.8" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="11.5" Canvas.Top="4.8" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="13.9" Canvas.Top="4.8" />
-                            <!-- Bottom row: 4 pins -->
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="5.4" Canvas.Top="9.0" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="7.9" Canvas.Top="9.0" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="10.3" Canvas.Top="9.0" />
-                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="12.7" Canvas.Top="9.0" />
-                        </Canvas>
-                    </Viewbox>
+                            Margin="12,0,0,0">
+                    <Image Source="pack://application:,,,/Assets/SerialWorkBench.ico"
+                           Width="18"
+                           Height="18"
+                           Margin="0,0,8,0"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           VerticalAlignment="Center" />
                     <TextBlock Text="SerialWorkBench"
                                FontSize="13"
                                FontWeight="SemiBold"

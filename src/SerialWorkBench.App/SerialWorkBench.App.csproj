@@ -16,6 +16,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\SerialWorkBench.ico</ApplicationIcon>
+    <AssemblyTitle>SerialWorkBench</AssemblyTitle>
+    <Description>Modern dark multi-COM interleaved serial terminal for embedded developers</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\SerialWorkBench.ico" />
+  </ItemGroup>
 
 </Project>

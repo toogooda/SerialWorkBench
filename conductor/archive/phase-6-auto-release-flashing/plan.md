@@ -18,4 +18,4 @@
 - [x] Write xUnit unit tests for `FlasherCommandParser`, `PortLeaseCoordinator`, and end-to-end `NamedPipeLeaseServer` IPC (61/61 total tests passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] UI verification confirmed by user (live flashing verification deferred to user's next upload session).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #14).

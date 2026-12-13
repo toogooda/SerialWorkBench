@@ -33,3 +33,9 @@ bld/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+## Installer / Release Artifacts
+dist/
+*.msi
+*.wixpdb
+

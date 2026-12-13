@@ -1,0 +1,114 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="SerialWorkBench"
+           Manufacturer="SerialWorkBench"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="{E7B3A91C-4D28-4F62-9A51-8C1E74B92D05}"
+           Scope="perUser"
+           InstallerVersion="500">
+
+    <!-- Seamlessly install newer (or rebuilt same-version) MSIs over an existing install without manual uninstall -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="..\..\src\SerialWorkBench.App\Assets\SerialWorkBench.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/toogooda/SerialWorkBench" />
+
+    <Feature Id="MainFeature" Title="SerialWorkBench" Level="1">
+      <ComponentGroupRef Id="PublishedAppFiles" />
+      <ComponentGroupRef Id="BundledHooks" />
+      <ComponentGroupRef Id="AppShortcuts" />
+    </Feature>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="SerialWorkBench">
+          <Directory Id="HooksDir" Name="hooks" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="SerialWorkBench" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+  </Package>
+
+  <!-- Self-contained single-file win-x64 executable (100% ICE38/ICE64 clean per-user component) -->
+  <Fragment>
+    <ComponentGroup Id="PublishedAppFiles" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutableComponent" Guid="{9F42D7A1-6E10-4D3C-A85E-21B37490C114}">
+        <File Id="SerialWorkBenchExe"
+              Source="$(var.PublishDir)\SerialWorkBench.App.exe" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\SerialWorkBench"
+                       Name="InstallPath"
+                       Type="string"
+                       Value="[INSTALLFOLDER]"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Bundle optional PlatformIO auto-release hook -->
+  <Fragment>
+    <ComponentGroup Id="BundledHooks" Directory="HooksDir">
+      <Component Id="PlatformIoHookComponent" Guid="{7D41B80C-64E2-47A9-8B2C-6F38F1027591}">
+        <File Id="PlatformIoHookFile"
+              Source="..\..\tools\platformio\serialworkbench_hook.py" />
+        <RemoveFolder Id="RemoveHooksDir" Directory="HooksDir" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\SerialWorkBench"
+                       Name="PlatformIoHookPath"
+                       Type="string"
+                       Value="[HooksDir]serialworkbench_hook.py"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Start Menu & Desktop Shortcuts (HKCU keypaths for ICE38/ICE43-clean per-user installs) -->
+  <Fragment>
+    <ComponentGroup Id="AppShortcuts">
+      <Component Id="StartMenuShortcutComponent"
+                 Directory="AppMenuFolder"
+                 Guid="{2C8E613A-9D5F-40B2-B6E0-53D291C5E4A2}">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="SerialWorkBench"
+                  Description="Multi-COM interleaved serial terminal for microcontrollers"
+                  Target="[INSTALLFOLDER]SerialWorkBench.App.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\SerialWorkBench"
+                       Name="InstalledVersion"
+                       Type="string"
+                       Value="$(var.ProductVersion)"
+                       KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcutComponent"
+                 Directory="DesktopFolder"
+                 Guid="{B59E31F8-C284-49E1-9E15-24A7F15C083D}">
+        <Shortcut Id="DesktopShortcut"
+                  Name="SerialWorkBench"
+                  Description="Multi-COM interleaved serial terminal for microcontrollers"
+                  Target="[INSTALLFOLDER]SerialWorkBench.App.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\SerialWorkBench"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

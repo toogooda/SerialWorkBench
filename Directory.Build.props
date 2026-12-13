@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of truth for app binary version, MSI ProductVersion, and MSI filename -->
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>SerialWorkBench</Product>
+    <Company>SerialWorkBench</Company>
+    <Authors>toogooda</Authors>
+    <Copyright>Copyright © 2026 SerialWorkBench</Copyright>
+  </PropertyGroup>
+</Project>

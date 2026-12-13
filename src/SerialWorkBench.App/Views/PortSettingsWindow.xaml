@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="{Binding WindowTitle}"
+                 Icon="pack://application:,,,/Assets/SerialWorkBench.ico"
                  Width="460"
                  Height="580"
                  ResizeMode="NoResize"
@@ -19,6 +20,7 @@
 
         <ui:TitleBar Grid.Row="0"
                      Title="{Binding WindowTitle}"
+                 Icon="pack://application:,,,/Assets/SerialWorkBench.ico"
                      ShowMaximize="False"
                      ShowMinimize="False" />
 
