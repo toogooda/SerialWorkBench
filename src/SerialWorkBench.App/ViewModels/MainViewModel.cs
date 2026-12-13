@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SerialWorkBench.Core.Filtering;
@@ -19,27 +21,35 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ISerialPortEnumerator _enumerator;
     private readonly IDeviceProfileStore _profileStore;
     private readonly IFilterConfigStore _filterStore;
+    private readonly IAppSettingsStore _appSettingsStore;
     private readonly ISerialSessionManager _sessionManager;
     private readonly InterleavedTerminalEngine _terminalEngine;
+    private readonly DailyRollingSessionLogger _sessionLogger;
     private readonly Dictionary<string, DeviceProfile> _profilesById;
     private readonly ConcurrentDictionary<string, PortStreamMetadata> _streamMetadataById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, TerminalLineViewModel> _terminalLinesById = new();
     private readonly Dictionary<string, string> _awaitingReconnectPreviousPort = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _mutedDeviceIds = new(StringComparer.OrdinalIgnoreCase);
 
     private List<DetectedSerialDevice> _allDetectedDevices = [];
+    private AppSettings _appSettings;
+    private DateTimeOffset? _lastLineTimestamp;
     private bool _disposed;
 
     public event Action<PortItemViewModel>? OpenPortSettingsRequested;
     public event Action? OpenFilterSettingsRequested;
+    public event Action? ChooseLogFolderRequested;
     public event EventHandler? DetectedDevicesChanged;
     public event EventHandler? TerminalLinesAppended;
     public event Action<SerialPortStateChangedEventArgs>? PortStateChangedReceived;
 
     public DeviceFilterConfiguration FilterConfiguration { get; private set; }
+    public AppSettings AppSettings => _appSettings;
     public IReadOnlyList<DetectedSerialDevice> AllDetectedDevices => _allDetectedDevices;
 
     public ObservableCollection<PortItemViewModel> Ports { get; } = [];
     public ObservableCollection<TerminalLineViewModel> TerminalLines { get; } = [];
+    public ICollectionView FilteredTerminalLines { get; }
 
     [ObservableProperty]
     private string _statusMessage = "Ready";
@@ -53,6 +63,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isAllPaused;
 
+    [ObservableProperty]
+    private string _searchText = string.Empty;
+
+    [ObservableProperty]
+    private double _terminalFontSize;
+
+    [ObservableProperty]
+    private TimestampDisplayMode _timestampMode;
+
+    [ObservableProperty]
+    private bool _showSystemMessages;
+
+    [ObservableProperty]
+    private bool _isLogging;
+
+    [ObservableProperty]
+    private string _logDirectory;
+
     public int DetectedPortCount => Ports.Count(p => p.IsPresent);
     public int OfflinePortCount => Ports.Count(p => !p.IsPresent);
     public int TotalDetectedPortCount => _allDetectedDevices.Count;
@@ -62,19 +90,51 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public int WaitingPortCount => Ports.Count(p => p.IsWaitingBadgeVisible);
     public int TerminalLineCount => TerminalLines.Count;
     public bool HasTerminalLines => TerminalLines.Count > 0;
+    public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchText);
+    public bool IsTerminalFiltered => HasSearchText || _mutedDeviceIds.Count > 0 || !ShowSystemMessages;
     public bool HasNoPorts => Ports.Count == 0;
+
+    public string LineCountBadgeText
+    {
+        get
+        {
+            if (!IsTerminalFiltered)
+            {
+                return $"{TerminalLines.Count:N0} / {_terminalEngine.MaxScrollbackLines:N0} lines";
+            }
+
+            var visible = CountVisibleLines();
+            return $"{visible:N0} / {TerminalLines.Count:N0} lines";
+        }
+    }
+
+    public string TimestampModeButtonText => TimestampMode switch
+    {
+        TimestampDisplayMode.DeltaMs => "+Δms",
+        TimestampDisplayMode.WallClockAndDelta => "Time+Δ",
+        _ => "Time"
+    };
+
+    public string TimestampBadgeText => $"Timestamp: {TimestampModeButtonText}";
+    public string SystemBadgeText => ShowSystemMessages ? "System" : "System";
+    public string LogButtonText => IsLogging ? "Logging" : "Log";
+    public string LogTooltip => IsLogging
+        ? $"Logging live to {_sessionLogger.CurrentFilePath} (rolls over daily at midnight). Click to stop."
+        : $"Start live logging to {LogDirectory} (backfills current lines and rolls over daily at midnight)";
+
+    public string FontSizeLabel => $"{TerminalFontSize:0}pt";
     public string EmptyPortsHeadline => HasHiddenPorts ? "All detected ports are filtered out" : "No COM ports detected";
     public string EmptyPortsSubtitle => HasHiddenPorts
-        ? $"{HiddenPortCount} COM device(s) are currently hidden by your filter rules. Open Filter Settings to adjust visibility."
+        ? $"{HiddenPortCount} COM device(s) are currently hidden by your Device Filter. Open Device Filter to adjust visibility."
         : "Plug in a USB microcontroller or serial adapter — it will appear here automatically.";
     public string FilterButtonText => HasHiddenPorts
-        ? $"Filter Settings... ({HiddenPortCount} hidden)"
-        : "Filter Settings...";
+        ? $"Device Filter ({HiddenPortCount} hidden)"
+        : "Device Filter";
     public string PauseAllButtonText => IsAllPaused ? "Resume" : "Pause All";
     public string PauseAllTooltip => IsAllPaused
         ? "Resume listening on all enabled COM ports"
         : "Temporarily release all COM ports (useful while flashing firmware in PlatformIO)";
-    public string LineGuardLabel => $"Receive-Only • Guard: {_terminalEngine.MaxLineLength} chars";
+    public string LineGuardLabel => $"Guard: {_terminalEngine.MaxLineLength}";
     public string ProfileStorePath => _profileStore.FilePath;
     public string FilterStorePath => _filterStore.FilePath;
 
@@ -82,15 +142,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ISerialPortEnumerator enumerator,
         IDeviceProfileStore profileStore,
         IFilterConfigStore filterStore,
+        IAppSettingsStore appSettingsStore,
         ISerialSessionManager sessionManager)
     {
         _enumerator = enumerator;
         _profileStore = profileStore;
         _filterStore = filterStore;
+        _appSettingsStore = appSettingsStore;
         _sessionManager = sessionManager;
+
+        _appSettings = _appSettingsStore.Load();
+        _terminalFontSize = _appSettings.TerminalFontSize;
+        _timestampMode = _appSettings.TimestampMode;
+        _showSystemMessages = _appSettings.ShowSystemMessages;
+        _logDirectory = string.IsNullOrWhiteSpace(_appSettings.LogDirectory)
+            ? DailyRollingSessionLogger.GetDefaultLogDirectory()
+            : _appSettings.LogDirectory;
+
         _terminalEngine = new InterleavedTerminalEngine(
-            maxLineLength: InterleavedTerminalEngine.DefaultMaxLineLength,
-            maxScrollbackLines: InterleavedTerminalEngine.DefaultMaxScrollbackLines);
+            maxLineLength: _appSettings.MaxLineLength,
+            maxScrollbackLines: _appSettings.MaxScrollbackLines);
+
+        _sessionLogger = new DailyRollingSessionLogger();
+        _terminalEngine.LineCompleted += OnEngineLineCompleted;
+
+        FilteredTerminalLines = CollectionViewSource.GetDefaultView(TerminalLines);
+        ApplyTerminalViewFilter();
 
         _profilesById = new Dictionary<string, DeviceProfile>(_profileStore.LoadAll(), StringComparer.OrdinalIgnoreCase);
         FilterConfiguration = _filterStore.Load();
@@ -125,10 +202,110 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DetectedDevicesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Returns compatible offline saved profiles (same VID:PID or chip family) that can be adopted
-    /// onto a live device (e.g. a CH340 moved to a new physical USB port).
-    /// </summary>
+    public void SetLogDirectory(string directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return;
+        }
+
+        var wasLogging = IsLogging;
+        if (wasLogging)
+        {
+            StopLoggingInternal();
+        }
+
+        LogDirectory = directory.Trim();
+        _appSettings = (_appSettings with { LogDirectory = LogDirectory }).Sanitize();
+        PersistAppSettings();
+        OnPropertyChanged(nameof(LogTooltip));
+
+        if (wasLogging)
+        {
+            StartLoggingInternal();
+        }
+        else
+        {
+            StatusMessage = $"Log folder set to {LogDirectory}";
+        }
+    }
+
+    public void TogglePortVisualMute(PortItemViewModel port, bool soloRequested)
+    {
+        if (soloRequested)
+        {
+            var others = Ports.Where(p => !p.StableId.Equals(port.StableId, StringComparison.OrdinalIgnoreCase)).ToList();
+            var alreadySoloed = !port.IsVisuallyMuted && others.Count > 0 && others.All(p => p.IsVisuallyMuted);
+
+            if (alreadySoloed)
+            {
+                _mutedDeviceIds.Clear();
+                foreach (var p in Ports)
+                {
+                    p.IsVisuallyMuted = false;
+                }
+                StatusMessage = "Showing all ports in terminal";
+            }
+            else
+            {
+                _mutedDeviceIds.Clear();
+                port.IsVisuallyMuted = false;
+                foreach (var other in others)
+                {
+                    other.IsVisuallyMuted = true;
+                    _mutedDeviceIds.Add(other.StableId);
+                }
+                StatusMessage = $"Soloing {GetPortLabel(port)} in terminal (other ports remain connected in background)";
+            }
+        }
+        else
+        {
+            port.IsVisuallyMuted = !port.IsVisuallyMuted;
+            if (port.IsVisuallyMuted)
+            {
+                _mutedDeviceIds.Add(port.StableId);
+                StatusMessage = $"Visually muted {GetPortLabel(port)} (still receiving in background)";
+            }
+            else
+            {
+                _mutedDeviceIds.Remove(port.StableId);
+                StatusMessage = $"Unmuted {GetPortLabel(port)} in terminal";
+            }
+        }
+
+        ApplyTerminalViewFilter();
+    }
+
+    public IReadOnlyList<TerminalLineSnapshot> GetVisibleSnapshots()
+    {
+        var snapshots = new List<TerminalLineSnapshot>();
+        foreach (var item in FilteredTerminalLines)
+        {
+            if (item is TerminalLineViewModel line)
+            {
+                snapshots.Add(line.ToSnapshot());
+            }
+        }
+
+        return snapshots;
+    }
+
+    public void SaveWindowLayout(double sidebarWidth, double windowWidth, double windowHeight)
+    {
+        _appSettings = (_appSettings with
+        {
+            SidebarWidth = sidebarWidth,
+            WindowWidth = windowWidth,
+            WindowHeight = windowHeight,
+            TerminalFontSize = TerminalFontSize,
+            TimestampMode = TimestampMode,
+            ShowSystemMessages = ShowSystemMessages,
+            LogDirectory = LogDirectory
+        }).Sanitize();
+
+        PersistAppSettings();
+    }
+
     public IReadOnlyList<DeviceProfile> GetCompatibleOfflineProfilesFor(PortItemViewModel port)
     {
         if (!port.IsPresent)
@@ -143,10 +320,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return DeviceProfileMatcher.FindCompatibleOfflineProfiles(port.Identity, _profilesById, onlineIds);
     }
 
-    /// <summary>
-    /// Migrates an offline saved profile's alias, color, and serial settings onto an online device
-    /// and removes the old offline profile entry.
-    /// </summary>
     public void AdoptOfflineProfile(PortItemViewModel targetPort, DeviceProfile sourceOfflineProfile)
     {
         if (!targetPort.IsPresent || targetPort.DeviceInfo is null)
@@ -156,7 +329,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var adopted = DeviceProfileMatcher.AdoptProfile(sourceOfflineProfile, targetPort.DeviceInfo, targetPort.Identity);
 
-        // Remove old offline entry and replace target's profile
         _profilesById.Remove(sourceOfflineProfile.StableId);
         _awaitingReconnectPreviousPort.Remove(sourceOfflineProfile.StableId);
         _profilesById[targetPort.StableId] = adopted;
@@ -168,10 +340,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StatusMessage = $"Adopted profile '{adopted.DisplayName}' onto {targetPort.PortName}";
     }
 
-    /// <summary>
-    /// Periodic 1-second UI-thread tick that gently retries connecting any online ports waiting
-    /// for auto-reconnect (e.g. during USB driver enumeration or transient busy windows).
-    /// </summary>
     public void RetryPendingReconnects()
     {
         if (IsAllPaused)
@@ -204,9 +372,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>
-    /// Called on the UI thread at ~30 Hz by MainWindow to apply coalesced terminal updates.
-    /// </summary>
     public void FlushTerminalUpdates()
     {
         var delta = _terminalEngine.DrainDelta();
@@ -222,6 +387,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             TerminalLines.Clear();
             _terminalLinesById.Clear();
+            _lastLineTimestamp = null;
         }
 
         if (delta.TrimmedFromTopCount > 0)
@@ -232,6 +398,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var oldest = TerminalLines[0];
                 _terminalLinesById.Remove(oldest.LineId);
                 TerminalLines.RemoveAt(0);
+            }
+
+            if (TerminalLines.Count > 0)
+            {
+                TerminalLines[0].RefreshTimestamp(TimestampMode, previousTimestamp: null, updatePrevious: true);
             }
         }
 
@@ -245,7 +416,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         foreach (var added in delta.AddedLines)
         {
-            var vm = new TerminalLineViewModel(added);
+            var vm = new TerminalLineViewModel(added, _lastLineTimestamp, TimestampMode);
+            _lastLineTimestamp = added.StartTimestamp;
             TerminalLines.Add(vm);
             _terminalLinesById[added.LineId] = vm;
             appendedAny = true;
@@ -255,6 +427,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(TerminalLineCount));
             OnPropertyChanged(nameof(HasTerminalLines));
+            OnPropertyChanged(nameof(LineCountBadgeText));
         }
 
         if (appendedAny)
@@ -263,9 +436,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>
-    /// Marshaled onto the UI thread by MainWindow when a background serial session changes state.
-    /// </summary>
     public void HandlePortStateChangedOnUi(SerialPortStateChangedEventArgs args)
     {
         var port = Ports.FirstOrDefault(p => p.StableId.Equals(args.DeviceId, StringComparison.OrdinalIgnoreCase));
@@ -282,7 +452,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
                     if (isFirstNotice)
                     {
-                        AppendPortNote(port, $"[~] {args.Message} — waiting to auto-reconnect...");
+                        AppendSystemMessage($"{GetPortLabel(port)} ({port.PortName}): {args.Message} — waiting to auto-reconnect...");
                     }
 
                     StatusMessage = $"Waiting to auto-reconnect {GetPortLabel(port)}...";
@@ -290,7 +460,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 else
                 {
                     port.SetConnectionState(SerialConnectionState.Error, args.Message);
-                    AppendPortNote(port, $"[!] {args.Message}");
+                    AppendSystemMessage($"Error on {GetPortLabel(port)} ({port.PortName}): {args.Message}");
 
                     StatusMessage = args.Message ?? $"Error on {port.PortName}";
                 }
@@ -313,6 +483,81 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private void ToggleLogging()
+    {
+        if (IsLogging)
+        {
+            StopLoggingInternal();
+        }
+        else
+        {
+            StartLoggingInternal();
+        }
+    }
+
+    [RelayCommand]
+    private void ChooseLogFolder() => ChooseLogFolderRequested?.Invoke();
+
+    [RelayCommand]
+    private void ToggleSystemMessages()
+    {
+        ShowSystemMessages = !ShowSystemMessages;
+        _appSettings = (_appSettings with { ShowSystemMessages = ShowSystemMessages }).Sanitize();
+        PersistAppSettings();
+        OnPropertyChanged(nameof(SystemBadgeText));
+        ApplyTerminalViewFilter();
+        StatusMessage = ShowSystemMessages ? "Showing [System] messages" : "Hiding [System] messages";
+    }
+
+    [RelayCommand]
+    private void CycleTimestampMode()
+    {
+        TimestampMode = TimestampMode switch
+        {
+            TimestampDisplayMode.WallClock => TimestampDisplayMode.DeltaMs,
+            TimestampDisplayMode.DeltaMs => TimestampDisplayMode.WallClockAndDelta,
+            _ => TimestampDisplayMode.WallClock
+        };
+
+        foreach (var line in TerminalLines)
+        {
+            line.RefreshTimestamp(TimestampMode);
+        }
+
+        _appSettings = (_appSettings with { TimestampMode = TimestampMode }).Sanitize();
+        PersistAppSettings();
+        OnPropertyChanged(nameof(TimestampModeButtonText));
+        OnPropertyChanged(nameof(TimestampBadgeText));
+        StatusMessage = $"Timestamp mode: {TimestampModeButtonText}";
+    }
+
+    [RelayCommand]
+    private void ZoomIn() => SetTerminalFontSize(TerminalFontSize + 1.0);
+
+    [RelayCommand]
+    private void ZoomOut() => SetTerminalFontSize(TerminalFontSize - 1.0);
+
+    [RelayCommand]
+    private void ResetZoom() => SetTerminalFontSize(AppSettings.DefaultFontSize);
+
+    public void SetTerminalFontSize(double size)
+    {
+        var clamped = Math.Clamp(Math.Round(size), AppSettings.MinFontSize, AppSettings.MaxFontSize);
+        if (Math.Abs(TerminalFontSize - clamped) < 0.01)
+        {
+            return;
+        }
+
+        TerminalFontSize = clamped;
+        _appSettings = (_appSettings with { TerminalFontSize = clamped }).Sanitize();
+        PersistAppSettings();
+        OnPropertyChanged(nameof(FontSizeLabel));
+    }
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    [RelayCommand]
     private void TogglePauseAll()
     {
         IsAllPaused = !IsAllPaused;
@@ -329,7 +574,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             AppendSystemMessage("All COM ports paused (released for firmware flashing)");
-
             StatusMessage = "All ports paused — safe to flash firmware";
         }
         else
@@ -373,6 +617,114 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    partial void OnSearchTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasSearchText));
+        ApplyTerminalViewFilter();
+    }
+
+    private void StartLoggingInternal()
+    {
+        try
+        {
+            var existing = _terminalEngine.GetAllLinesSnapshot();
+            var path = _sessionLogger.Start(LogDirectory, existing);
+            IsLogging = true;
+            OnPropertyChanged(nameof(LogButtonText));
+            OnPropertyChanged(nameof(LogTooltip));
+            StatusMessage = $"Logging live to {System.IO.Path.GetFileName(path)} ({LogDirectory})";
+        }
+        catch (Exception ex)
+        {
+            IsLogging = false;
+            OnPropertyChanged(nameof(LogButtonText));
+            OnPropertyChanged(nameof(LogTooltip));
+            StatusMessage = $"Could not start logging: {ex.Message}";
+        }
+    }
+
+    private void StopLoggingInternal()
+    {
+        var openLines = _terminalEngine.GetAllLinesSnapshot();
+        var written = _sessionLogger.LinesWritten;
+        var lastPath = _sessionLogger.CurrentFilePath;
+        _sessionLogger.Stop(openLines);
+        IsLogging = false;
+        OnPropertyChanged(nameof(LogButtonText));
+        OnPropertyChanged(nameof(LogTooltip));
+        StatusMessage = lastPath is not null
+            ? $"Stopped logging ({written:N0} lines saved to {System.IO.Path.GetFileName(lastPath)})"
+            : "Stopped logging";
+    }
+
+    private void OnEngineLineCompleted(TerminalLineSnapshot snapshot)
+    {
+        if (_sessionLogger.IsLogging)
+        {
+            _sessionLogger.WriteLine(snapshot);
+        }
+    }
+
+    private void ApplyTerminalViewFilter()
+    {
+        if (!IsTerminalFiltered)
+        {
+            FilteredTerminalLines.Filter = null;
+        }
+        else
+        {
+            var query = SearchText?.Trim() ?? string.Empty;
+            var hasQuery = query.Length > 0;
+            var showSystem = ShowSystemMessages;
+
+            FilteredTerminalLines.Filter = obj =>
+            {
+                if (obj is not TerminalLineViewModel line)
+                {
+                    return false;
+                }
+
+                if (line.IsSystemNote && !showSystem)
+                {
+                    return false;
+                }
+
+                if (_mutedDeviceIds.Contains(line.DeviceId))
+                {
+                    return false;
+                }
+
+                if (!hasQuery)
+                {
+                    return true;
+                }
+
+                return line.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                       line.PortLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                       line.TimestampText.Contains(query, StringComparison.OrdinalIgnoreCase);
+            };
+        }
+
+        OnPropertyChanged(nameof(IsTerminalFiltered));
+        OnPropertyChanged(nameof(LineCountBadgeText));
+
+        if (AutoScrollEnabled)
+        {
+            TerminalLinesAppended?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private int CountVisibleLines()
+    {
+        var count = 0;
+        foreach (var _ in FilteredTerminalLines)
+        {
+            count++;
+        }
+
+        return count;
+    }
+
     private void RebuildVisiblePorts()
     {
         var existingById = Ports.ToDictionary(p => p.StableId, StringComparer.OrdinalIgnoreCase);
@@ -380,7 +732,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var allDetectedIds = new HashSet<string>(
             _allDetectedDevices.Select(d => d.Identity.StableId),
             StringComparer.OrdinalIgnoreCase);
-        var visibleOnlineIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var anyProfileChanged = false;
 
         foreach (var entry in _allDetectedDevices)
@@ -391,15 +742,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (!decision.IsVisible)
             {
-                // If it was previously open before being filtered out, cleanly close it
                 if (_sessionManager.GetState(identity.StableId) == SerialConnectionState.Connected)
                 {
                     _sessionManager.Disconnect(identity.StableId);
                     _terminalEngine.CloseActiveLine(identity.StableId);
-                    if (existingById.TryGetValue(identity.StableId, out var hiddenVm))
-                    {
-                        AppendPortNote(hiddenVm, $"[-] Disconnected ({device.PortName} — hidden by filter)");
-                    }
+                    var label = existingById.TryGetValue(identity.StableId, out var hiddenVm)
+                        ? GetPortLabel(hiddenVm)
+                        : device.PortName;
+                    AppendSystemMessage($"Disconnected {label} ({device.PortName}) — hidden by Device Filter");
                 }
                 else
                 {
@@ -410,8 +760,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _awaitingReconnectPreviousPort.Remove(identity.StableId);
                 continue;
             }
-
-            visibleOnlineIds.Add(identity.StableId);
 
             if (existingById.TryGetValue(identity.StableId, out var existingVm))
             {
@@ -481,6 +829,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             var vm = new PortItemViewModel(device, identity, profile, OnPortModified, OnOpenPortSettings, OnForgetPort);
+            vm.IsVisuallyMuted = _mutedDeviceIds.Contains(vm.StableId);
             vm.SetPaused(IsAllPaused);
             UpdateStreamMetadata(vm);
             if (vm.IsEnabled && !IsAllPaused)
@@ -491,17 +840,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             onlineList.Add(vm);
         }
 
-        // Build offline remembered cards for unplugged non-filtered profiles
         var offlineList = new List<PortItemViewModel>();
         foreach (var profile in _profilesById.Values.OrderByDescending(p => p.IsEnabled).ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase))
         {
-            // Skip if currently detected (whether visible or filtered out)
             if (allDetectedIds.Contains(profile.StableId))
             {
                 continue;
             }
 
-            // Skip offline profiles that are hidden by filter rules or per-device overrides
             if (IsOfflineProfileHidden(profile, FilterConfiguration))
             {
                 continue;
@@ -522,12 +868,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     {
                         if (_awaitingReconnectPreviousPort.TryAdd(existingVm.StableId, lastPort))
                         {
-                            AppendPortNote(existingVm, $"[~] {lastPort} unplugged — waiting to auto-reconnect...");
+                            AppendSystemMessage($"{GetPortLabel(existingVm)} ({lastPort}) unplugged — waiting to auto-reconnect...");
                         }
                     }
                     else if (wasOnline && existingVm.IsEnabled)
                     {
-                        AppendPortNote(existingVm, $"[-] Disconnected ({lastPort} unplugged)");
+                        AppendSystemMessage($"Disconnected {GetPortLabel(existingVm)} ({lastPort}) — unplugged");
                     }
                 }
 
@@ -537,6 +883,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             else
             {
                 var offlineVm = PortItemViewModel.CreateOffline(profile, OnPortModified, OnOpenPortSettings, OnForgetPort);
+                offlineVm.IsVisuallyMuted = _mutedDeviceIds.Contains(offlineVm.StableId);
                 offlineVm.SetPaused(IsAllPaused);
                 if (!IsAllPaused && offlineVm.IsEnabled && offlineVm.Settings.AutoReconnect)
                 {
@@ -572,7 +919,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _profilesById[port.StableId] = port.ToProfile();
         UpdateStreamMetadata(port);
 
-        // Live-update existing terminal lines if user renamed or recolored this port
         var label = GetPortLabel(port);
         foreach (var line in TerminalLines)
         {
@@ -613,9 +959,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _sessionManager.Disconnect(port.StableId);
         _awaitingReconnectPreviousPort.Remove(port.StableId);
+        _mutedDeviceIds.Remove(port.StableId);
         _profilesById.Remove(port.StableId);
         Ports.Remove(port);
         PersistProfiles();
+        ApplyTerminalViewFilter();
         UpdateCounters();
         StatusMessage = $"Forgot offline device '{port.DisplayName}'";
     }
@@ -637,7 +985,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (wasConnected)
             {
-                AppendPortNote(port, $"[-] Disconnected ({port.PortName})");
+                AppendSystemMessage($"Disconnected {GetPortLabel(port)} ({port.PortName})");
             }
 
             StatusMessage = $"Disconnected {GetPortLabel(port)} ({port.PortName})";
@@ -666,12 +1014,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     ? $" (was {prevPort})"
                     : string.Empty;
 
-                AppendPortNote(port, $"[+] Reconnected on {port.PortName}{movedNote} @ {port.BaudRate} {port.FramingSummary}");
+                AppendSystemMessage($"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote} @ {port.BaudRate} {port.FramingSummary}");
                 StatusMessage = $"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote}";
             }
             else if (!wasConnected)
             {
-                AppendPortNote(port, $"[+] Connected ({port.PortName} @ {port.BaudRate} {port.FramingSummary})");
+                AppendSystemMessage($"Connected {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})");
                 StatusMessage = $"Connected to {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})";
             }
             else
@@ -682,7 +1030,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return true;
         }
 
-        // Connection failed: if AutoReconnect is ON, enter quiet WAITING retry mode instead of spamming errors
         if (port.Settings.AutoReconnect)
         {
             var isFirstNotice = _awaitingReconnectPreviousPort.TryAdd(port.StableId, port.PortName);
@@ -690,28 +1037,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             if (!isRetryAttempt && isFirstNotice && !string.IsNullOrWhiteSpace(err))
             {
-                AppendPortNote(port, $"[~] {err} — retrying automatically...");
+                AppendSystemMessage($"{GetPortLabel(port)} ({port.PortName}): {err} — retrying automatically...");
                 StatusMessage = $"{err} (retrying...)";
             }
         }
         else
         {
             port.SetConnectionState(SerialConnectionState.Error, err);
-            AppendPortNote(port, $"[!] {err}");
+            AppendSystemMessage($"Error opening {GetPortLabel(port)} ({port.PortName}): {err}");
             StatusMessage = err ?? $"Failed to open {port.PortName}";
         }
 
         return false;
-    }
-
-    private void AppendPortNote(PortItemViewModel port, string message)
-    {
-        _terminalEngine.AppendSystemNote(
-            port.StableId,
-            GetPortLabel(port),
-            port.ColorHex,
-            message,
-            DateTimeOffset.Now);
     }
 
     private void AppendSystemMessage(string message)
@@ -824,6 +1161,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void PersistAppSettings()
+    {
+        try
+        {
+            _appSettingsStore.Save(_appSettings);
+        }
+        catch
+        {
+            // Non-fatal UI preference save failure
+        }
+    }
+
     private void UpdateCounters()
     {
         OnPropertyChanged(nameof(DetectedPortCount));
@@ -861,6 +1210,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _terminalEngine.LineCompleted -= OnEngineLineCompleted;
+        if (_sessionLogger.IsLogging)
+        {
+            _sessionLogger.Stop(_terminalEngine.GetAllLinesSnapshot());
+        }
+
+        _sessionLogger.Dispose();
         _sessionManager.DataReceived -= OnSerialDataReceived;
         _sessionManager.StateChanged -= OnSerialStateChanged;
         _sessionManager.Dispose();

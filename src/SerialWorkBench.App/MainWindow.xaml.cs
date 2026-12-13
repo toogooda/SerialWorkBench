@@ -4,9 +4,11 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using SerialWorkBench.App.ViewModels;
 using SerialWorkBench.App.Views;
 using SerialWorkBench.Core.Persistence;
+using SerialWorkBench.Core.Terminal;
 using SerialWorkBench.Hardware.Discovery;
 using SerialWorkBench.Hardware.Serial;
 using Wpf.Ui.Controls;
@@ -31,10 +33,17 @@ public partial class MainWindow : FluentWindow
             new WindowsSerialPortEnumerator(),
             new JsonDeviceProfileStore(),
             new JsonFilterConfigStore(),
+            new JsonAppSettingsStore(),
             new SerialPortSessionManager());
+
+        // Restore persisted window & sidebar dimensions
+        Width = _viewModel.AppSettings.WindowWidth;
+        Height = _viewModel.AppSettings.WindowHeight;
+        SidebarColumn.Width = new GridLength(_viewModel.AppSettings.SidebarWidth);
 
         _viewModel.OpenPortSettingsRequested += OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested += OnOpenFilterSettingsRequested;
+        _viewModel.ChooseLogFolderRequested += OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended += OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived += OnPortStateChangedReceived;
 
@@ -51,7 +60,7 @@ public partial class MainWindow : FluentWindow
         _terminalFlushTimer.Tick += (_, _) => _viewModel.FlushTerminalUpdates();
         _terminalFlushTimer.Start();
 
-        // Gentle 1-second retry loop for WAITING auto-reconnect ports (handles USB driver init / flash release)
+        // Gentle 1-second retry loop for WAITING auto-reconnect ports
         _reconnectRetryTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromSeconds(1)
@@ -74,10 +83,15 @@ public partial class MainWindow : FluentWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        var widthToSave = WindowState == WindowState.Normal ? Width : RestoreBounds.Width;
+        var heightToSave = WindowState == WindowState.Normal ? Height : RestoreBounds.Height;
+        _viewModel.SaveWindowLayout(SidebarColumn.ActualWidth, widthToSave, heightToSave);
+
         _terminalFlushTimer.Stop();
         _reconnectRetryTimer.Stop();
         _viewModel.OpenPortSettingsRequested -= OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested -= OnOpenFilterSettingsRequested;
+        _viewModel.ChooseLogFolderRequested -= OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived -= OnPortStateChangedReceived;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
@@ -128,6 +142,74 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (e.Key == Key.F)
+            {
+                SearchTextBox.Focus();
+                SearchTextBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key is Key.OemPlus or Key.Add)
+            {
+                _viewModel.ZoomInCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key is Key.OemMinus or Key.Subtract)
+            {
+                _viewModel.ZoomOutCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key is Key.D0 or Key.NumPad0)
+            {
+                _viewModel.ResetZoomCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.Key == Key.Escape && !string.IsNullOrEmpty(_viewModel.SearchText))
+        {
+            _viewModel.SearchText = string.Empty;
+            Keyboard.ClearFocus();
+            e.Handled = true;
+        }
+    }
+
+    private void PortMuteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: PortItemViewModel port })
+        {
+            var solo = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+            _viewModel.TogglePortVisualMute(port, soloRequested: solo);
+        }
+    }
+
+    private void TerminalListBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (e.Delta > 0)
+            {
+                _viewModel.ZoomInCommand.Execute(null);
+            }
+            else if (e.Delta < 0)
+            {
+                _viewModel.ZoomOutCommand.Execute(null);
+            }
+
+            e.Handled = true;
+        }
+    }
+
     private void TerminalListBox_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (_isProgrammaticScroll)
@@ -153,16 +235,58 @@ public partial class MainWindow : FluentWindow
 
     private void TerminalListBox_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && TerminalListBox.SelectedItems.Count > 0)
+        if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
         {
-            var lines = TerminalListBox.SelectedItems
-                .OfType<TerminalLineViewModel>()
-                .OrderBy(l => l.LineId)
-                .Select(l => l.ToPlainTextLine());
-
-            Clipboard.SetText(string.Join(Environment.NewLine, lines));
-            _viewModel.StatusMessage = $"Copied {TerminalListBox.SelectedItems.Count} line(s) to clipboard";
+            CopySelectedLines();
             e.Handled = true;
+        }
+    }
+
+    private void CopySelectedMenuItem_Click(object sender, RoutedEventArgs e)
+        => CopySelectedLines();
+
+    private void CopyAllVisibleMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var snapshots = _viewModel.GetVisibleSnapshots();
+        if (snapshots.Count == 0)
+        {
+            return;
+        }
+
+        var text = TerminalLogExporter.FormatAsLog(snapshots, _viewModel.TimestampMode);
+        Clipboard.SetText(text);
+        _viewModel.StatusMessage = $"Copied {snapshots.Count:N0} visible line(s) to clipboard";
+    }
+
+    private void CopySelectedLines()
+    {
+        if (TerminalListBox.SelectedItems.Count == 0)
+        {
+            return;
+        }
+
+        var lines = TerminalListBox.SelectedItems
+            .OfType<TerminalLineViewModel>()
+            .OrderBy(l => l.LineId)
+            .Select(l => l.ToPlainTextLine());
+
+        Clipboard.SetText(string.Join(Environment.NewLine, lines));
+        _viewModel.StatusMessage = $"Copied {TerminalListBox.SelectedItems.Count} line(s) to clipboard";
+    }
+
+    private void OnChooseLogFolderRequested()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose SerialWorkBench Log Folder",
+            InitialDirectory = System.IO.Directory.Exists(_viewModel.LogDirectory)
+                ? _viewModel.LogDirectory
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+        {
+            _viewModel.SetLogDirectory(dialog.FolderName);
         }
     }
 

@@ -17,4 +17,4 @@
 - [x] Write xUnit unit tests for `DeviceProfileMatcher` (43/43 total tests passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] Manual user verification confirmed (auto-reconnect, Pause All / Resume with reserved `#949BA8` System color, per-device connect/disconnect notes, offline cards, and cleaned toolbar).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #11).

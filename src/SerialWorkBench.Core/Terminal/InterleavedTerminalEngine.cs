@@ -13,11 +13,17 @@ namespace SerialWorkBench.Core.Terminal;
 public sealed class InterleavedTerminalEngine
 {
     public const int DefaultMaxLineLength = 512;
-    public const int DefaultMaxScrollbackLines = 50_000;
+    public const int DefaultMaxScrollbackLines = 5_000;
 
     private readonly object _gate = new();
     private readonly LinkedList<MutableLine> _lines = new();
     private readonly Dictionary<string, PortStreamState> _portStates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Raised whenever a line is finalized (CR/LF, 512-char Runaway Line Guard, port close, or system note).
+    /// Invoked outside the engine lock so listeners (such as live file loggers) cannot deadlock.
+    /// </summary>
+    public event Action<TerminalLineSnapshot>? LineCompleted;
 
     // Pending UI delta state (coalesced between DrainDelta calls)
     private bool _pendingClear;
@@ -60,6 +66,7 @@ public sealed class InterleavedTerminalEngine
 
         ArgumentNullException.ThrowIfNull(metadata);
 
+        List<TerminalLineSnapshot>? completed = null;
         lock (_gate)
         {
             var state = GetOrCreatePortState(metadata.DeviceId);
@@ -68,9 +75,11 @@ public sealed class InterleavedTerminalEngine
 
             for (var i = 0; i < charCount; i++)
             {
-                ProcessCharLocked(state, charBuffer[i], timestamp, metadata);
+                ProcessCharLocked(state, charBuffer[i], timestamp, metadata, ref completed);
             }
         }
+
+        EmitCompletedLines(completed);
     }
 
     public void IngestText(string text, DateTimeOffset timestamp, PortStreamMetadata metadata)
@@ -82,14 +91,17 @@ public sealed class InterleavedTerminalEngine
 
         ArgumentNullException.ThrowIfNull(metadata);
 
+        List<TerminalLineSnapshot>? completed = null;
         lock (_gate)
         {
             var state = GetOrCreatePortState(metadata.DeviceId);
             for (var i = 0; i < text.Length; i++)
             {
-                ProcessCharLocked(state, text[i], timestamp, metadata);
+                ProcessCharLocked(state, text[i], timestamp, metadata, ref completed);
             }
         }
+
+        EmitCompletedLines(completed);
     }
 
     /// <summary>
@@ -102,6 +114,7 @@ public sealed class InterleavedTerminalEngine
             return;
         }
 
+        List<TerminalLineSnapshot>? completed = null;
         lock (_gate)
         {
             if (!_portStates.TryGetValue(deviceId, out var state))
@@ -109,10 +122,12 @@ public sealed class InterleavedTerminalEngine
                 return;
             }
 
-            FinalizeActiveLineLocked(state, wasGuardWrapped: false);
+            FinalizeActiveLineLocked(state, wasGuardWrapped: false, ref completed);
             state.PendingLfAfterCr = false;
             state.AnsiState = AnsiParseState.Normal;
         }
+
+        EmitCompletedLines(completed);
     }
 
     /// <summary>
@@ -120,6 +135,7 @@ public sealed class InterleavedTerminalEngine
     /// </summary>
     public void AppendSystemNote(string deviceId, string portLabel, string colorHex, string message, DateTimeOffset timestamp)
     {
+        TerminalLineSnapshot snapshot;
         lock (_gate)
         {
             var line = new MutableLine(_nextLineId++, timestamp, deviceId, portLabel, colorHex, isSystemNote: true)
@@ -129,7 +145,10 @@ public sealed class InterleavedTerminalEngine
             line.Text.Append(message);
 
             AppendNewLineLocked(line);
+            snapshot = line.ToSnapshot();
         }
+
+        LineCompleted?.Invoke(snapshot);
     }
 
     /// <summary>
@@ -215,7 +234,8 @@ public sealed class InterleavedTerminalEngine
         PortStreamState state,
         char ch,
         DateTimeOffset timestamp,
-        PortStreamMetadata metadata)
+        PortStreamMetadata metadata,
+        ref List<TerminalLineSnapshot>? completed)
     {
         if (StripAnsiEscapeCodes && TryConsumeAnsiChar(state, ch))
         {
@@ -230,7 +250,7 @@ public sealed class InterleavedTerminalEngine
                 return;
             }
 
-            FinalizeActiveLineLocked(state, wasGuardWrapped: false);
+            FinalizeActiveLineLocked(state, wasGuardWrapped: false, ref completed);
             state.PendingLfAfterCr = metadata.LineEndingMode == SerialLineEndingMode.CrLfOrLf;
             return;
         }
@@ -248,7 +268,7 @@ public sealed class InterleavedTerminalEngine
                 return;
             }
 
-            FinalizeActiveLineLocked(state, wasGuardWrapped: false);
+            FinalizeActiveLineLocked(state, wasGuardWrapped: false, ref completed);
             return;
         }
 
@@ -258,7 +278,7 @@ public sealed class InterleavedTerminalEngine
         // Sanitize C0/DEL control chars (keep tab expanded to 4 spaces)
         if (ch == '\t')
         {
-            AppendTextToActiveLineLocked(state, "    ", timestamp, metadata);
+            AppendTextToActiveLineLocked(state, "    ", timestamp, metadata, ref completed);
             return;
         }
 
@@ -267,18 +287,19 @@ public sealed class InterleavedTerminalEngine
             return;
         }
 
-        AppendCharToActiveLineLocked(state, ch, timestamp, metadata);
+        AppendCharToActiveLineLocked(state, ch, timestamp, metadata, ref completed);
     }
 
     private void AppendTextToActiveLineLocked(
         PortStreamState state,
         string text,
         DateTimeOffset timestamp,
-        PortStreamMetadata metadata)
+        PortStreamMetadata metadata,
+        ref List<TerminalLineSnapshot>? completed)
     {
         foreach (var c in text)
         {
-            AppendCharToActiveLineLocked(state, c, timestamp, metadata);
+            AppendCharToActiveLineLocked(state, c, timestamp, metadata, ref completed);
         }
     }
 
@@ -286,7 +307,8 @@ public sealed class InterleavedTerminalEngine
         PortStreamState state,
         char ch,
         DateTimeOffset timestamp,
-        PortStreamMetadata metadata)
+        PortStreamMetadata metadata,
+        ref List<TerminalLineSnapshot>? completed)
     {
         var line = state.ActiveLine;
         if (line is null)
@@ -314,7 +336,7 @@ public sealed class InterleavedTerminalEngine
         // Runaway Line Guard (default 512 chars)
         if (MaxLineLength > 0 && line.Text.Length >= MaxLineLength)
         {
-            FinalizeActiveLineLocked(state, wasGuardWrapped: true);
+            FinalizeActiveLineLocked(state, wasGuardWrapped: true, ref completed);
         }
     }
 
@@ -352,7 +374,10 @@ public sealed class InterleavedTerminalEngine
         }
     }
 
-    private void FinalizeActiveLineLocked(PortStreamState state, bool wasGuardWrapped)
+    private void FinalizeActiveLineLocked(
+        PortStreamState state,
+        bool wasGuardWrapped,
+        ref List<TerminalLineSnapshot>? completed)
     {
         var line = state.ActiveLine;
         if (line is null)
@@ -368,6 +393,25 @@ public sealed class InterleavedTerminalEngine
 
         MarkLineUpdatedLocked(line);
         state.ActiveLine = null;
+
+        if (LineCompleted is not null)
+        {
+            completed ??= [];
+            completed.Add(line.ToSnapshot());
+        }
+    }
+
+    private void EmitCompletedLines(List<TerminalLineSnapshot>? completed)
+    {
+        if (completed is null || LineCompleted is null)
+        {
+            return;
+        }
+
+        foreach (var snapshot in completed)
+        {
+            LineCompleted.Invoke(snapshot);
+        }
     }
 
     private void MarkLineUpdatedLocked(MutableLine line)

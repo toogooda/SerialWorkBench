@@ -10,7 +10,8 @@
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="{StaticResource AppBackgroundBrush}">
+                 Background="{StaticResource AppBackgroundBrush}"
+                 PreviewKeyDown="Window_PreviewKeyDown">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -18,15 +19,46 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Fluent Dark Title Bar -->
+        <!-- Fluent Dark Title Bar with DB9 Serial Icon -->
         <ui:TitleBar Grid.Row="0"
-                     Title="SerialWorkBench"
-                     Height="36" />
+                     Height="36">
+            <ui:TitleBar.Header>
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="14,0,0,0">
+                    <!-- Crisp DB9 Serial Port Connector Icon (same height as title text) -->
+                    <Viewbox Width="16" Height="13" Margin="0,1,8,0" VerticalAlignment="Center">
+                        <Canvas Width="20" Height="16">
+                            <Path Data="M 2.5,1.5 L 17.5,1.5 Q 19.2,1.5 18.8,3.2 L 17.2,12.5 Q 16.9,14.5 15.0,14.5 L 5.0,14.5 Q 3.1,14.5 2.8,12.5 L 1.2,3.2 Q 0.8,1.5 2.5,1.5 Z"
+                                  Stroke="#60A5FA"
+                                  StrokeThickness="1.6"
+                                  Fill="Transparent" />
+                            <!-- Top row: 5 pins -->
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="4.2" Canvas.Top="4.8" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="6.7" Canvas.Top="4.8" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="9.1" Canvas.Top="4.8" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="11.5" Canvas.Top="4.8" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="13.9" Canvas.Top="4.8" />
+                            <!-- Bottom row: 4 pins -->
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="5.4" Canvas.Top="9.0" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="7.9" Canvas.Top="9.0" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="10.3" Canvas.Top="9.0" />
+                            <Ellipse Width="1.9" Height="1.9" Fill="#60A5FA" Canvas.Left="12.7" Canvas.Top="9.0" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="SerialWorkBench"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource PrimaryTextBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </ui:TitleBar.Header>
+        </ui:TitleBar>
 
         <!-- Main Split Workspace -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="360" MinWidth="280" MaxWidth="520" />
+                <ColumnDefinition x:Name="SidebarColumn" Width="400" MinWidth="320" MaxWidth="600" />
                 <ColumnDefinition Width="4" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -73,6 +105,61 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Show / Hide [System] Messages Toggle -->
+                                <Button Command="{Binding ToggleSystemMessagesCommand}"
+                                        Cursor="Hand"
+                                        Margin="0,0,4,0"
+                                        ToolTip="Show or hide [System] connect/disconnect/pause messages in the terminal">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border CornerRadius="4"
+                                                    BorderThickness="1"
+                                                    Padding="7,4">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#252936" />
+                                                        <Setter Property="BorderBrush" Value="#383E50" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowSystemMessages}" Value="False">
+                                                                <Setter Property="Background" Value="#1B1D26" />
+                                                                <Setter Property="BorderBrush" Value="#2A2E3B" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ui:SymbolIcon FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                        <ui:SymbolIcon.Style>
+                                                            <Style TargetType="ui:SymbolIcon">
+                                                                <Setter Property="Symbol" Value="Eye20" />
+                                                                <Setter Property="Foreground" Value="#949BA8" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ShowSystemMessages}" Value="False">
+                                                                        <Setter Property="Symbol" Value="EyeOff20" />
+                                                                        <Setter Property="Foreground" Value="#FB7185" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ui:SymbolIcon.Style>
+                                                    </ui:SymbolIcon>
+                                                    <TextBlock Text="System" FontSize="11" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#D4D9E2" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ShowSystemMessages}" Value="False">
+                                                                        <Setter Property="Foreground" Value="#646B7D" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
                                 <ui:Button Content="{Binding PauseAllButtonText}"
                                            Command="{Binding TogglePauseAllCommand}"
                                            ToolTip="{Binding PauseAllTooltip}"
@@ -258,12 +345,13 @@
                                                                          ToolTip="Connect or disconnect this COM port" />
                                                     </Grid>
 
-                                                    <!-- Row 2: COM Badge | LIVE/WAIT/PAUSED/OFFLINE Pill | Chip/Framing | Baud Dropdown | Settings/Forget -->
+                                                    <!-- Row 2: COM Badge | State Pill | Chip/Framing | Baud | Mute | Settings | Forget -->
                                                     <Grid Grid.Row="2">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
@@ -330,28 +418,31 @@
                                                             </Border>
                                                         </StackPanel>
 
-                                                        <!-- Chip Family & Framing -->
-                                                        <StackPanel Grid.Column="2"
-                                                                    Orientation="Horizontal"
-                                                                    VerticalAlignment="Center"
-                                                                    Margin="0,0,6,0">
-                                                            <TextBlock Text="{Binding ChipFamily}"
+                                                        <!-- Chip Family & Framing (8N1 always stays visible; ChipFamily expands with sidebar) -->
+                                                        <Grid Grid.Column="2"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,6,0">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding ChipFamily}"
                                                                        FontSize="11"
                                                                        Foreground="{StaticResource MutedTextBrush}"
                                                                        TextTrimming="CharacterEllipsis"
-                                                                       MaxWidth="78" />
-                                                            <TextBlock Text=" • "
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1"
                                                                        FontSize="11"
-                                                                       Foreground="#555C6E" />
-                                                            <TextBlock Text="{Binding FramingSummary}"
-                                                                       FontFamily="Cascadia Mono, Consolas"
-                                                                       FontSize="11"
-                                                                       Foreground="{StaticResource MutedTextBrush}" />
-                                                        </StackPanel>
+                                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                                       VerticalAlignment="Center">
+                                                                <Run Text=" • " Foreground="#555C6E" /><Run Text="{Binding FramingSummary, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                        </Grid>
 
                                                         <!-- Quick Baud Rate Selector -->
                                                         <ComboBox Grid.Column="3"
-                                                                  Width="88"
+                                                                  Width="84"
                                                                   Height="28"
                                                                   Padding="6,2"
                                                                   FontFamily="Cascadia Mono, Consolas"
@@ -364,8 +455,31 @@
                                                                   Margin="0,0,2,0"
                                                                   ToolTip="Baud rate (bps)" />
 
-                                                        <!-- Advanced Serial Settings Gear -->
+                                                        <!-- Visual Mute / Solo Button (Click = Mute, Ctrl+Click = Solo) -->
                                                         <ui:Button Grid.Column="4"
+                                                                   Click="PortMuteButton_Click"
+                                                                   Appearance="Transparent"
+                                                                   Padding="5"
+                                                                   VerticalAlignment="Center"
+                                                                   ToolTip="{Binding MuteTooltip}">
+                                                            <ui:SymbolIcon FontSize="15">
+                                                                <ui:SymbolIcon.Style>
+                                                                    <Style TargetType="ui:SymbolIcon">
+                                                                        <Setter Property="Symbol" Value="Eye20" />
+                                                                        <Setter Property="Foreground" Value="#949BA8" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsVisuallyMuted}" Value="True">
+                                                                                <Setter Property="Symbol" Value="EyeOff20" />
+                                                                                <Setter Property="Foreground" Value="#FB7185" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </ui:SymbolIcon.Style>
+                                                            </ui:SymbolIcon>
+                                                        </ui:Button>
+
+                                                        <!-- Advanced Serial Settings Gear -->
+                                                        <ui:Button Grid.Column="5"
                                                                    Command="{Binding OpenSettingsCommand}"
                                                                    Appearance="Transparent"
                                                                    Padding="5"
@@ -374,7 +488,7 @@
                                                                    Icon="{ui:SymbolIcon Settings20}" />
 
                                                         <!-- Forget Offline Device Button -->
-                                                        <ui:Button Grid.Column="5"
+                                                        <ui:Button Grid.Column="6"
                                                                    Command="{Binding ForgetCommand}"
                                                                    Appearance="Transparent"
                                                                    Padding="5"
@@ -463,7 +577,7 @@
                             Background="{StaticResource SidebarBackgroundBrush}"
                             BorderBrush="{StaticResource SubtleBorderBrush}"
                             BorderThickness="0,0,0,1"
-                            Padding="12,8">
+                            Padding="12,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -471,37 +585,140 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="TERMINAL OUTPUT"
+                                <TextBlock Text="TERMINAL"
                                            FontSize="11"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource MutedTextBrush}"
                                            VerticalAlignment="Center" />
-                                <Border Background="{StaticResource PillBackgroundBrush}"
-                                        CornerRadius="4"
-                                        Padding="7,2"
-                                        Margin="10,0,0,0"
-                                        VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding LineGuardLabel}"
-                                               FontSize="11"
-                                               Foreground="{StaticResource MutedTextBrush}" />
-                                </Border>
-                                <Border Background="{StaticResource PillBackgroundBrush}"
-                                        CornerRadius="4"
-                                        Padding="7,2"
-                                        Margin="6,0,0,0"
-                                        VerticalAlignment="Center">
-                                    <TextBlock FontFamily="Cascadia Mono, Consolas"
-                                               FontSize="11"
-                                               Foreground="{StaticResource MutedTextBrush}">
-                                        <Run Text="{Binding TerminalLineCount, Mode=OneWay}" />
-                                        <Run Text=" lines" />
-                                    </TextBlock>
-                                </Border>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Live Search Box -->
+                                <Grid Width="185" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <ui:TextBox x:Name="SearchTextBox"
+                                                PlaceholderText="Search... (Ctrl+F)"
+                                                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                FontSize="12"
+                                                Padding="8,4,24,4"
+                                                ClearButtonEnabled="False" />
+                                    <ui:Button Appearance="Transparent"
+                                               Padding="3"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,3,0"
+                                               Command="{Binding ClearSearchCommand}"
+                                               Visibility="{Binding HasSearchText, Converter={StaticResource BoolToVisConverter}}"
+                                               ToolTip="Clear search (Esc)"
+                                               Icon="{ui:SymbolIcon Dismiss16}" />
+                                </Grid>
+
+                                <!-- Timestamp Display Mode Button -->
+                                <ui:Button Content="Timestamp Mode"
+                                           Appearance="Secondary"
+                                           Padding="9,5"
+                                           FontSize="12"
+                                           Margin="0,0,6,0"
+                                           Command="{Binding CycleTimestampModeCommand}"
+                                           ToolTip="Cycle timestamp format: Time (HH:mm:ss.fff) → +Δms → Time+Δ" />
+
+                                <!-- Live Rolling Daily Log Toggle + Log Folder Picker -->
+                                <Border CornerRadius="4"
+                                        BorderThickness="1"
+                                        Margin="0,0,6,0"
+                                        VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#252936" />
+                                            <Setter Property="BorderBrush" Value="#383E50" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsLogging}" Value="True">
+                                                    <Setter Property="Background" Value="#351A22" />
+                                                    <Setter Property="BorderBrush" Value="#7F2D42" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Command="{Binding ToggleLoggingCommand}"
+                                                Cursor="Hand"
+                                                Padding="9,5"
+                                                ToolTip="{Binding LogTooltip}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                                <Ellipse.Style>
+                                                                    <Style TargetType="Ellipse">
+                                                                        <Setter Property="Fill" Value="#949BA8" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsLogging}" Value="True">
+                                                                                <Setter Property="Fill" Value="#FB7185" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Ellipse.Style>
+                                                            </Ellipse>
+                                                            <TextBlock Text="{Binding LogButtonText}" FontSize="12" VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#C7CDD9" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsLogging}" Value="True">
+                                                                                <Setter Property="Foreground" Value="#FDA4AF" />
+                                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+
+                                        <Border Width="1" Background="#383E50" Margin="0,4" />
+
+                                        <ui:Button Appearance="Transparent"
+                                                   Padding="6,4"
+                                                   Command="{Binding ChooseLogFolderCommand}"
+                                                   ToolTip="Choose log folder"
+                                                   Icon="{ui:SymbolIcon FolderOpen16}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Font Zoom Controls -->
+                                <Border Background="#20232E"
+                                        BorderBrush="#323747"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Margin="0,0,6,0"
+                                        VerticalAlignment="Center"
+                                        ToolTip="Terminal font size (Ctrl++ / Ctrl+- / Ctrl+0 / Ctrl+Wheel)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:Button Content="-"
+                                                   Appearance="Transparent"
+                                                   Padding="6,3"
+                                                   FontSize="12"
+                                                   Command="{Binding ZoomOutCommand}" />
+                                        <ui:Button Content="{Binding FontSizeLabel}"
+                                                   Appearance="Transparent"
+                                                   Padding="4,3"
+                                                   FontSize="11"
+                                                   FontFamily="Cascadia Mono, Consolas"
+                                                   Command="{Binding ResetZoomCommand}"
+                                                   ToolTip="Reset font size to 13pt (Ctrl+0)" />
+                                        <ui:Button Content="+"
+                                                   Appearance="Transparent"
+                                                   Padding="6,3"
+                                                   FontSize="12"
+                                                   Command="{Binding ZoomInCommand}" />
+                                    </StackPanel>
+                                </Border>
+
                                 <ToggleButton IsChecked="{Binding AutoScrollEnabled, Mode=TwoWay}"
-                                              Padding="10,5"
+                                              Padding="9,5"
                                               FontSize="12"
                                               Margin="0,0,6,0"
                                               Cursor="Hand"
@@ -539,21 +756,21 @@
 
                                 <ui:Button Content="Clear"
                                            Appearance="Secondary"
-                                           Padding="10,5"
+                                           Padding="9,5"
                                            FontSize="12"
                                            Command="{Binding ClearTerminalCommand}"
-                                           ToolTip="Clear terminal output" />
+                                           ToolTip="Clear terminal display buffer" />
                             </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- Virtualized Live Terminal ListBox -->
+                    <!-- Virtualized Live Terminal ListBox (Non-Overlapping ScrollBars) -->
                     <Grid Grid.Row="1">
                         <ListBox x:Name="TerminalListBox"
-                                 ItemsSource="{Binding TerminalLines}"
+                                 ItemsSource="{Binding FilteredTerminalLines}"
                                  Background="{StaticResource TerminalBackgroundBrush}"
                                  BorderThickness="0"
-                                 Padding="12,10"
+                                 Padding="12,10,12,12"
                                  SelectionMode="Extended"
                                  VirtualizingPanel.IsVirtualizing="True"
                                  VirtualizingPanel.VirtualizationMode="Recycling"
@@ -562,7 +779,77 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  ScrollViewer.ScrollChanged="TerminalListBox_ScrollChanged"
+                                 PreviewMouseWheel="TerminalListBox_PreviewMouseWheel"
                                  KeyDown="TerminalListBox_KeyDown">
+                            <ListBox.Template>
+                                <ControlTemplate TargetType="ListBox">
+                                    <Border Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            SnapsToDevicePixels="True">
+                                        <ScrollViewer Focusable="False"
+                                                      Padding="{TemplateBinding Padding}"
+                                                      CanContentScroll="True">
+                                            <ScrollViewer.Template>
+                                                <ControlTemplate TargetType="ScrollViewer">
+                                                    <Grid Background="{TemplateBinding Background}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="*" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+
+                                                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                                                Grid.Row="0"
+                                                                                Grid.Column="0"
+                                                                                Margin="{TemplateBinding Padding}"
+                                                                                CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                                                Content="{TemplateBinding Content}"
+                                                                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+
+                                                        <ScrollBar x:Name="PART_VerticalScrollBar"
+                                                                   Grid.Row="0"
+                                                                   Grid.Column="1"
+                                                                   Orientation="Vertical"
+                                                                   Value="{TemplateBinding VerticalOffset}"
+                                                                   Maximum="{TemplateBinding ScrollableHeight}"
+                                                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+
+                                                        <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                                                   Grid.Row="1"
+                                                                   Grid.Column="0"
+                                                                   Orientation="Horizontal"
+                                                                   Value="{TemplateBinding HorizontalOffset}"
+                                                                   Maximum="{TemplateBinding ScrollableWidth}"
+                                                                   ViewportSize="{TemplateBinding ViewportWidth}"
+                                                                   Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+
+                                                        <Border Grid.Row="1"
+                                                                Grid.Column="1"
+                                                                Background="{StaticResource TerminalBackgroundBrush}" />
+                                                    </Grid>
+                                                </ControlTemplate>
+                                            </ScrollViewer.Template>
+                                            <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </ControlTemplate>
+                            </ListBox.Template>
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Copy Selected (Ctrl+C)" Click="CopySelectedMenuItem_Click" />
+                                    <MenuItem Header="Copy All Visible" Click="CopyAllVisibleMenuItem_Click" />
+                                    <Separator />
+                                    <MenuItem Header="Toggle Live Logging" Command="{Binding ToggleLoggingCommand}" />
+                                    <MenuItem Header="Choose Log Folder..." Command="{Binding ChooseLogFolderCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Clear Terminal" Command="{Binding ClearTerminalCommand}" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <Setter Property="Padding" Value="4,1.5" />
@@ -597,7 +884,7 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal"
                                                 TextElement.FontFamily="Cascadia Mono, Consolas, Courier New"
-                                                TextElement.FontSize="13"
+                                                TextElement.FontSize="{Binding DataContext.TerminalFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 TextElement.Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}">
                                         <TextBlock Text="{Binding TimestampText, Mode=OneWay}"
                                                    Opacity="0.72"
@@ -663,9 +950,49 @@
                            Text="{Binding StatusMessage}"
                            FontSize="11"
                            Foreground="{StaticResource MutedTextBrush}"
-                           VerticalAlignment="Center" />
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0" />
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Timestamp Mode Display Badge -->
+                    <Border Background="{StaticResource PillBackgroundBrush}"
+                            CornerRadius="4"
+                            Padding="7,2"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Active timestamp display mode">
+                        <TextBlock Text="{Binding TimestampBadgeText}"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   FontSize="11"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                    </Border>
+
+                    <!-- Lines Buffer Badge -->
+                    <Border Background="{StaticResource PillBackgroundBrush}"
+                            CornerRadius="4"
+                            Padding="7,2"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Displayed lines in the in-app scrollback buffer (use Log to record unlimited daily files)">
+                        <TextBlock Text="{Binding LineCountBadgeText}"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   FontSize="11"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                    </Border>
+
+                    <!-- Runaway Line Guard Badge -->
+                    <Border Background="{StaticResource PillBackgroundBrush}"
+                            CornerRadius="4"
+                            Padding="7,2"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Runaway Line Guard automatically closes unterminated lines at this character count">
+                        <TextBlock Text="{Binding LineGuardLabel}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                    </Border>
+
                     <Ellipse Width="7" Height="7" Fill="#34D399" Margin="0,0,6,0" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding HotPlugStatus}"
                                FontSize="11"
