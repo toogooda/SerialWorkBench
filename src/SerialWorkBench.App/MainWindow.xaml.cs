@@ -46,6 +46,8 @@ public partial class MainWindow : FluentWindow
         _viewModel.ChooseLogFolderRequested += OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended += OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived += OnPortStateChangedReceived;
+        _viewModel.LeasesChangedReceived += OnLeasesChangedReceived;
+        _viewModel.AttachUiInvoker(action => Dispatcher.InvokeAsync(action).Task);
 
         DataContext = _viewModel;
 
@@ -94,6 +96,7 @@ public partial class MainWindow : FluentWindow
         _viewModel.ChooseLogFolderRequested -= OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived -= OnPortStateChangedReceived;
+        _viewModel.LeasesChangedReceived -= OnLeasesChangedReceived;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
         _hwndSource?.RemoveHook(WndProc);
         _deviceMonitor.Dispose();
@@ -120,6 +123,11 @@ public partial class MainWindow : FluentWindow
     private void OnPortStateChangedReceived(SerialPortStateChangedEventArgs args)
     {
         Dispatcher.BeginInvoke(() => _viewModel.HandlePortStateChangedOnUi(args));
+    }
+
+    private void OnLeasesChangedReceived()
+    {
+        Dispatcher.BeginInvoke(() => _viewModel.ApplyActiveLeasesOnUi());
     }
 
     private void OnTerminalLinesAppended(object? sender, EventArgs e)

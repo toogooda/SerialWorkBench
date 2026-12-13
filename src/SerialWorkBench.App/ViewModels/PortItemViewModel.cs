@@ -26,6 +26,12 @@ public sealed partial class PortItemViewModel : ObservableObject
     private bool _isPaused;
 
     [ObservableProperty]
+    private bool _isFlashingPaused;
+
+    [ObservableProperty]
+    private string? _flashingSource;
+
+    [ObservableProperty]
     private bool _isRetryingConnect;
 
     [ObservableProperty]
@@ -80,12 +86,13 @@ public sealed partial class PortItemViewModel : ObservableObject
         ? PortName
         : (string.IsNullOrWhiteSpace(PortName) ? "Offline" : $"was {PortName}");
 
-    public bool IsConnected => IsPresent && !IsPaused && ConnectionState == SerialConnectionState.Connected;
+    public bool IsConnected => IsPresent && !IsPaused && !IsFlashingPaused && ConnectionState == SerialConnectionState.Connected;
     public bool IsPausedBadgeVisible => IsPaused && IsEnabled;
-    public bool IsWaitingBadgeVisible => !IsPaused && IsEnabled && Settings.AutoReconnect && (!IsPresent || IsRetryingConnect) && !IsConnected;
-    public bool IsOfflineBadgeVisible => !IsPresent && !IsWaitingBadgeVisible && !IsPausedBadgeVisible;
+    public bool IsFlashingBadgeVisible => !IsPaused && IsFlashingPaused && IsEnabled;
+    public bool IsWaitingBadgeVisible => !IsPaused && !IsFlashingPaused && IsEnabled && Settings.AutoReconnect && (!IsPresent || IsRetryingConnect) && !IsConnected;
+    public bool IsOfflineBadgeVisible => !IsPresent && !IsWaitingBadgeVisible && !IsPausedBadgeVisible && !IsFlashingBadgeVisible;
     public bool CanForget => !IsPresent;
-    public bool HasConnectionError => !IsPaused && !IsWaitingBadgeVisible && ConnectionState == SerialConnectionState.Error && !string.IsNullOrWhiteSpace(ConnectionError);
+    public bool HasConnectionError => !IsPaused && !IsFlashingPaused && !IsWaitingBadgeVisible && ConnectionState == SerialConnectionState.Error && !string.IsNullOrWhiteSpace(ConnectionError);
     public double CardContentOpacity => IsPresent ? 1.0 : 0.62;
 
     public string HardwareTooltip
@@ -96,11 +103,13 @@ public sealed partial class PortItemViewModel : ObservableObject
             var vidPid = Identity.Vid is not null && Identity.Pid is not null ? $"{Identity.Vid}:{Identity.Pid}" : "N/A";
             var stateText = IsPausedBadgeVisible
                 ? "Paused (released for flashing)"
-                : IsWaitingBadgeVisible
-                    ? (IsPresent ? $"Reconnecting on {PortName}..." : $"Unplugged — waiting to auto-reconnect")
-                    : !IsPresent
-                        ? "Offline (unplugged)"
-                        : $"{ConnectionState}{(HasConnectionError ? $" ({ConnectionError})" : string.Empty)}";
+                : IsFlashingBadgeVisible
+                    ? $"Flashing (auto-released for {FlashingSource ?? "uploader"})"
+                    : IsWaitingBadgeVisible
+                        ? (IsPresent ? $"Reconnecting on {PortName}..." : "Unplugged — waiting to auto-reconnect")
+                        : !IsPresent
+                            ? "Offline (unplugged)"
+                            : $"{ConnectionState}{(HasConnectionError ? $" ({ConnectionError})" : string.Empty)}";
 
             return
                 $"{friendly}\n" +
@@ -222,6 +231,25 @@ public sealed partial class PortItemViewModel : ObservableObject
 
         IsPaused = paused;
         if (paused)
+        {
+            IsRetryingConnect = false;
+            ConnectionState = SerialConnectionState.Disconnected;
+            ConnectionError = null;
+        }
+
+        NotifyVisualStatusProperties();
+    }
+
+    public void SetFlashingPaused(bool flashing, string? source = null)
+    {
+        if (IsFlashingPaused == flashing && string.Equals(FlashingSource, source, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        IsFlashingPaused = flashing;
+        FlashingSource = flashing ? source : null;
+        if (flashing)
         {
             IsRetryingConnect = false;
             ConnectionState = SerialConnectionState.Disconnected;
@@ -404,6 +432,7 @@ public sealed partial class PortItemViewModel : ObservableObject
         OnPropertyChanged(nameof(PortBadgeText));
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(IsPausedBadgeVisible));
+        OnPropertyChanged(nameof(IsFlashingBadgeVisible));
         OnPropertyChanged(nameof(IsWaitingBadgeVisible));
         OnPropertyChanged(nameof(IsOfflineBadgeVisible));
         OnPropertyChanged(nameof(CanForget));

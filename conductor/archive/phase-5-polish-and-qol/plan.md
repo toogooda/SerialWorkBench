@@ -17,4 +17,4 @@
 - [x] Add xUnit unit tests for `DailyRollingSessionLogger`, `TimestampFormatter`, `TerminalLogExporter`, and `JsonAppSettingsStore` (52/52 total tests passing).
 - [x] Run `dotnet build` (0 warnings, 0 errors) and `dotnet test`.
 - [x] Manual user verification confirmed (live search, Mute/Solo, `Timestamp Mode`, daily rolling logging, non-overlapping scrollbars, DB9 titlebar icon, bottom status bar badges, `Device Filter`, and sidebar layout).
-- [ ] Pull Request review & merge.
+- [x] Pull Request review & merge (PR #12).
