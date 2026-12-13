@@ -2,6 +2,7 @@
 
 <img width="1822" height="945" alt="image" src="https://github.com/user-attachments/assets/d6bc086f-089f-450c-98d5-72202699a8b1" />
 
+![SerialWorkBench Key Features](docs/assets/feature_tiles_grid.png)
 
 A modern, dark-themed **.NET 10 (WPF + WPF-UI)** Windows serial terminal for embedded and hardware developers monitoring **multiple microcontrollers simultaneously**.
 
