@@ -384,6 +384,17 @@
                                                                            Foreground="#34D399" />
                                                             </Border>
 
+                                                            <Border Background="#2A1E45"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsFlashingBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="FLASHING"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#C084FC" />
+                                                            </Border>
+
                                                             <Border Background="#382A12"
                                                                     CornerRadius="4"
                                                                     Padding="5,2"
@@ -538,17 +549,78 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Sidebar Footer: Filter Settings Button -->
+                    <!-- Sidebar Footer: Device Filter & Auto-Flash Toggle -->
                     <Border Grid.Row="2"
                             Padding="10"
                             BorderBrush="{StaticResource SubtleBorderBrush}"
                             BorderThickness="0,1,0,0">
-                        <ui:Button HorizontalAlignment="Stretch"
-                                   Appearance="Secondary"
-                                   Content="{Binding FilterButtonText}"
-                                   Icon="{ui:SymbolIcon Filter20}"
-                                   Command="{Binding OpenFilterSettingsCommand}"
-                                   ToolTip="Configure which COM devices appear in this panel" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <ui:Button Grid.Column="0"
+                                       HorizontalAlignment="Stretch"
+                                       Appearance="Secondary"
+                                       Content="{Binding FilterButtonText}"
+                                       Icon="{ui:SymbolIcon Filter20}"
+                                       Command="{Binding OpenFilterSettingsCommand}"
+                                       ToolTip="Configure which COM devices appear in this panel" />
+
+                            <Button Grid.Column="2"
+                                    Command="{Binding ToggleAutoReleaseOnFlashCommand}"
+                                    Cursor="Hand"
+                                    ToolTip="{Binding AutoFlashTooltip}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border CornerRadius="4"
+                                                BorderThickness="1"
+                                                Padding="9,6">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#252936" />
+                                                    <Setter Property="BorderBrush" Value="#383E50" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                            <Setter Property="Background" Value="#251C3A" />
+                                                            <Setter Property="BorderBrush" Value="#583C87" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <ui:SymbolIcon Symbol="Flash20" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                    <ui:SymbolIcon.Style>
+                                                        <Style TargetType="ui:SymbolIcon">
+                                                            <Setter Property="Foreground" Value="#646B7D" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#C084FC" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ui:SymbolIcon.Style>
+                                                </ui:SymbolIcon>
+                                                <TextBlock Text="Auto-Flash" FontSize="12" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#8A92A3" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#E9D5FF" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </Grid>
                     </Border>
                 </Grid>
             </Border>

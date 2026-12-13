@@ -5,11 +5,13 @@ using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SerialWorkBench.Core.Filtering;
+using SerialWorkBench.Core.Flashing;
 using SerialWorkBench.Core.Identity;
 using SerialWorkBench.Core.Models;
 using SerialWorkBench.Core.Persistence;
 using SerialWorkBench.Core.Terminal;
 using SerialWorkBench.Hardware.Discovery;
+using SerialWorkBench.Hardware.Flashing;
 using SerialWorkBench.Hardware.Serial;
 
 namespace SerialWorkBench.App.ViewModels;
@@ -25,6 +27,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ISerialSessionManager _sessionManager;
     private readonly InterleavedTerminalEngine _terminalEngine;
     private readonly DailyRollingSessionLogger _sessionLogger;
+    private readonly PortLeaseCoordinator _leaseCoordinator;
+    private readonly WindowsFlasherWatcher _flasherWatcher;
+    private readonly NamedPipeLeaseServer _namedPipeServer;
     private readonly Dictionary<string, DeviceProfile> _profilesById;
     private readonly ConcurrentDictionary<string, PortStreamMetadata> _streamMetadataById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, TerminalLineViewModel> _terminalLinesById = new();
@@ -42,6 +47,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public event EventHandler? DetectedDevicesChanged;
     public event EventHandler? TerminalLinesAppended;
     public event Action<SerialPortStateChangedEventArgs>? PortStateChangedReceived;
+    public event Action? LeasesChangedReceived;
+
+    private Func<Action, Task>? _uiInvoker;
 
     public DeviceFilterConfiguration FilterConfiguration { get; private set; }
     public AppSettings AppSettings => _appSettings;
@@ -74,6 +82,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _showSystemMessages;
+
+    [ObservableProperty]
+    private bool _autoReleaseOnFlash;
 
     [ObservableProperty]
     private bool _isLogging;
@@ -117,6 +128,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string TimestampBadgeText => $"Timestamp: {TimestampModeButtonText}";
     public string SystemBadgeText => ShowSystemMessages ? "System" : "System";
+    public string AutoFlashTooltip => AutoReleaseOnFlash
+        ? "Auto-Flash ON: automatically releases COM ports when PlatformIO, esptool, avrdude, or STM32 UART flashers run (only ticks while a port is LIVE; also accepts \\\\.\\pipe\\SerialWorkBench hooks)"
+        : "Auto-Flash OFF: COM ports will stay open during uploads unless manually paused (Named Pipe hooks remain available)";
     public string LogButtonText => IsLogging ? "Logging" : "Log";
     public string LogTooltip => IsLogging
         ? $"Logging live to {_sessionLogger.CurrentFilePath} (rolls over daily at midnight). Click to stop."
@@ -155,6 +169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _terminalFontSize = _appSettings.TerminalFontSize;
         _timestampMode = _appSettings.TimestampMode;
         _showSystemMessages = _appSettings.ShowSystemMessages;
+        _autoReleaseOnFlash = _appSettings.AutoReleaseOnFlash;
         _logDirectory = string.IsNullOrWhiteSpace(_appSettings.LogDirectory)
             ? DailyRollingSessionLogger.GetDefaultLogDirectory()
             : _appSettings.LogDirectory;
@@ -166,6 +181,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _sessionLogger = new DailyRollingSessionLogger();
         _terminalEngine.LineCompleted += OnEngineLineCompleted;
 
+        _leaseCoordinator = new PortLeaseCoordinator();
+        _leaseCoordinator.LeasesChanged += OnLeasesChanged;
+        _flasherWatcher = new WindowsFlasherWatcher(_leaseCoordinator);
+        _namedPipeServer = new NamedPipeLeaseServer(_leaseCoordinator, SyncLeasesOnUiAsync);
+        _namedPipeServer.Start();
+
         FilteredTerminalLines = CollectionViewSource.GetDefaultView(TerminalLines);
         ApplyTerminalViewFilter();
 
@@ -176,6 +197,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _sessionManager.StateChanged += OnSerialStateChanged;
 
         RefreshPorts();
+    }
+
+    /// <summary>
+    /// Supplies a UI-thread dispatcher callback so Named Pipe RELEASE commands wait synchronously
+    /// until the COM port handle is actually closed before replying OK.
+    /// </summary>
+    public void AttachUiInvoker(Func<Action, Task> uiInvoker)
+    {
+        _uiInvoker = uiInvoker;
     }
 
     [RelayCommand]
@@ -300,6 +330,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             TerminalFontSize = TerminalFontSize,
             TimestampMode = TimestampMode,
             ShowSystemMessages = ShowSystemMessages,
+            AutoReleaseOnFlash = AutoReleaseOnFlash,
             LogDirectory = LogDirectory
         }).Sanitize();
 
@@ -342,6 +373,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void RetryPendingReconnects()
     {
+        if (_leaseCoordinator.PruneExpired() > 0)
+        {
+            ApplyActiveLeasesOnUi();
+        }
+
         if (IsAllPaused)
         {
             return;
@@ -350,7 +386,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var anyChanged = false;
         foreach (var port in Ports)
         {
-            if (!port.IsPresent || !port.IsEnabled || !port.Settings.AutoReconnect || port.IsConnected)
+            if (!port.IsPresent || !port.IsEnabled || !port.Settings.AutoReconnect || port.IsConnected || port.IsFlashingPaused)
+            {
+                continue;
+            }
+
+            if (_leaseCoordinator.IsPortLeased(port.PortName, out _))
             {
                 continue;
             }
@@ -363,6 +404,51 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (TryConnectPort(port, isRetryAttempt: true))
             {
                 anyChanged = true;
+            }
+        }
+
+        if (anyChanged)
+        {
+            UpdateCounters();
+        }
+    }
+
+    public void ApplyActiveLeasesOnUi()
+    {
+        var anyChanged = false;
+
+        foreach (var port in Ports)
+        {
+            string? flashSource = null;
+            var isLeased = port.IsPresent && _leaseCoordinator.IsPortLeased(port.PortName, out flashSource);
+
+            if (isLeased)
+            {
+                if (!port.IsFlashingPaused)
+                {
+                    var wasOpen = port.IsConnected || _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
+                    _sessionManager.Disconnect(port.StableId);
+                    _terminalEngine.CloseActiveLine(port.StableId);
+                    port.SetFlashingPaused(true, flashSource);
+                    anyChanged = true;
+
+                    if (wasOpen && port.IsEnabled && !IsAllPaused)
+                    {
+                        _awaitingReconnectPreviousPort.TryAdd(port.StableId, port.PortName);
+                        AppendSystemMessage($"Released {port.PortName} ({GetPortLabel(port)}) for {flashSource} — will auto-reconnect when finished");
+                        StatusMessage = $"Released {port.PortName} for {flashSource}...";
+                    }
+                }
+            }
+            else if (port.IsFlashingPaused)
+            {
+                port.SetFlashingPaused(false);
+                anyChanged = true;
+
+                if (port.IsPresent && port.IsEnabled && !IsAllPaused)
+                {
+                    TryConnectPort(port, isRetryAttempt: false);
+                }
             }
         }
 
@@ -497,6 +583,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void ChooseLogFolder() => ChooseLogFolderRequested?.Invoke();
+
+    [RelayCommand]
+    private void ToggleAutoReleaseOnFlash()
+    {
+        AutoReleaseOnFlash = !AutoReleaseOnFlash;
+        _appSettings = (_appSettings with { AutoReleaseOnFlash = AutoReleaseOnFlash }).Sanitize();
+        PersistAppSettings();
+        OnPropertyChanged(nameof(AutoFlashTooltip));
+        UpdateWatcherActiveState();
+        StatusMessage = AutoReleaseOnFlash
+            ? "Auto-Flash enabled (releases COM port automatically during uploads)"
+            : "Auto-Flash watcher disabled";
+    }
 
     [RelayCommand]
     private void ToggleSystemMessages()
@@ -999,6 +1098,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return false;
         }
 
+        if (_leaseCoordinator.IsPortLeased(port.PortName, out var flashSource))
+        {
+            port.SetFlashingPaused(true, flashSource);
+            return false;
+        }
+
         var wasConnected = port.IsConnected && _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
         var settings = port.Settings with { BaudRate = port.BaudRate };
         var ok = _sessionManager.Connect(port.StableId, port.PortName, settings, out var err);
@@ -1173,6 +1278,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnLeasesChanged(object? sender, EventArgs e)
+        => LeasesChangedReceived?.Invoke();
+
+    private Task SyncLeasesOnUiAsync()
+    {
+        if (_uiInvoker is not null)
+        {
+            return _uiInvoker(ApplyActiveLeasesOnUi);
+        }
+
+        ApplyActiveLeasesOnUi();
+        return Task.CompletedTask;
+    }
+
+    private void UpdateWatcherActiveState()
+    {
+        // Only tick the process watcher while Auto-Flash is ON, not manually paused, and at least one port is LIVE!
+        var shouldWatch = !_disposed &&
+                          AutoReleaseOnFlash &&
+                          !IsAllPaused &&
+                          Ports.Any(p => p.IsConnected);
+
+        _flasherWatcher.SetActive(shouldWatch);
+    }
+
     private void UpdateCounters()
     {
         OnPropertyChanged(nameof(DetectedPortCount));
@@ -1186,6 +1316,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EmptyPortsHeadline));
         OnPropertyChanged(nameof(EmptyPortsSubtitle));
         OnPropertyChanged(nameof(FilterButtonText));
+        UpdateWatcherActiveState();
     }
 
     private static string GetPortLabel(PortItemViewModel port)
@@ -1210,6 +1341,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _leaseCoordinator.LeasesChanged -= OnLeasesChanged;
+        _flasherWatcher.Dispose();
+        _namedPipeServer.Dispose();
         _terminalEngine.LineCompleted -= OnEngineLineCompleted;
         if (_sessionLogger.IsLogging)
         {

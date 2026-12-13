@@ -1,8 +1,10 @@
 {
   "trackId": "phase-5-polish-and-qol",
   "title": "Phase 5: Developer Polish & Quality-of-Life Features",
-  "status": "in_progress",
+  "status": "completed",
   "branch": "feat/phase-5-polish-and-qol",
   "githubIssue": 6,
-  "createdAt": "2026-12-13"
+  "pullRequest": 12,
+  "createdAt": "2026-12-13",
+  "completedAt": "2026-12-13"
 }

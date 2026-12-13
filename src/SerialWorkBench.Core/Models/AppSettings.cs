@@ -22,6 +22,7 @@ public sealed record AppSettings
     public int MaxLineLength { get; init; } = 512;
     public int MaxScrollbackLines { get; init; } = DefaultMaxScrollbackLines;
     public bool ShowSystemMessages { get; init; } = true;
+    public bool AutoReleaseOnFlash { get; init; } = true;
     public string? LogDirectory { get; init; }
     public double SidebarWidth { get; init; } = 400.0;
     public double WindowWidth { get; init; } = 1280.0;

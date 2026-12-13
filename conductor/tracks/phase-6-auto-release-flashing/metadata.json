@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-6-auto-release-flashing",
+  "title": "Phase 6: Auto-Release for Firmware Flashing",
+  "status": "in_progress",
+  "branch": "feat/phase-6-auto-release-flashing",
+  "githubIssue": 13,
+  "createdAt": "2026-12-13"
+}
