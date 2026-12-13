@@ -70,6 +70,7 @@ public sealed record SerialPortSettings
     public static readonly IReadOnlyList<int> StandardDataBits = [5, 6, 7, 8];
 
     public int BaudRate { get; init; } = 115200;
+    public bool AutoBaudPending { get; init; } = false;
     public int DataBits { get; init; } = 8;
     public SerialParity Parity { get; init; } = SerialParity.None;
     public SerialStopBits StopBits { get; init; } = SerialStopBits.One;

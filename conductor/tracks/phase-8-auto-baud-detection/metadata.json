@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-8-auto-baud-detection",
+  "title": "Phase 8: Standard-Rate Auto-Baud Detection",
+  "status": "in_progress",
+  "branch": "feat/phase-8-auto-baud-detection",
+  "githubIssue": 17,
+  "createdAt": "2026-12-13"
+}

@@ -358,17 +358,28 @@
                                                                        Foreground="{Binding ColorHex, Converter={StaticResource HexToBrushConverter}}" />
                                                         </Border>
 
-                                                        <!-- State Pills (LIVE / WAITING / PAUSED / OFFLINE) -->
+                                                        <!-- State Pills (LIVE / AUTO / FLASHING / WAITING / PAUSED / OFFLINE) -->
                                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                             <Border Background="#163329"
                                                                     CornerRadius="4"
                                                                     Padding="5,2"
                                                                     Margin="0,0,5,0"
-                                                                    Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisConverter}}">
+                                                                    Visibility="{Binding IsLiveBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
                                                                 <TextBlock Text="LIVE"
                                                                            FontSize="9"
                                                                            FontWeight="Bold"
                                                                            Foreground="#34D399" />
+                                                            </Border>
+
+                                                            <Border Background="#12303D"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,2"
+                                                                    Margin="0,0,5,0"
+                                                                    Visibility="{Binding IsAutoBaudBadgeVisible, Converter={StaticResource BoolToVisConverter}}">
+                                                                <TextBlock Text="{Binding AutoBaudBadgeText}"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#22D3EE" />
                                                             </Border>
 
                                                             <Border Background="#2A1E45"
@@ -438,7 +449,7 @@
                                                             </TextBlock>
                                                         </Grid>
 
-                                                        <!-- Quick Baud Rate Selector -->
+                                                        <!-- Quick Baud Rate Selector (includes Auto) -->
                                                         <ComboBox Grid.Column="3"
                                                                   Width="84"
                                                                   Height="28"
@@ -446,12 +457,12 @@
                                                                   FontFamily="Cascadia Mono, Consolas"
                                                                   FontSize="11"
                                                                   IsEditable="True"
-                                                                  ItemsSource="{Binding StandardBaudRates}"
+                                                                  ItemsSource="{Binding BaudRateOptions}"
                                                                   Text="{Binding BaudRateText, UpdateSourceTrigger=LostFocus}"
-                                                                  SelectedItem="{Binding BaudRate, Mode=TwoWay}"
+                                                                  SelectedItem="{Binding SelectedBaudOption, Mode=TwoWay}"
                                                                   VerticalAlignment="Center"
                                                                   Margin="0,0,2,0"
-                                                                  ToolTip="Baud rate (bps)" />
+                                                                  ToolTip="Baud rate (bps) — select Auto to auto-detect standard rates" />
 
                                                         <!-- Visual Mute / Solo Button (Click = Mute, Ctrl+Click = Solo) -->
                                                         <ui:Button Grid.Column="4"

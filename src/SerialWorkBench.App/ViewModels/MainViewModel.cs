@@ -9,6 +9,7 @@ using SerialWorkBench.Core.Flashing;
 using SerialWorkBench.Core.Identity;
 using SerialWorkBench.Core.Models;
 using SerialWorkBench.Core.Persistence;
+using SerialWorkBench.Core.Serial;
 using SerialWorkBench.Core.Terminal;
 using SerialWorkBench.Hardware.Discovery;
 using SerialWorkBench.Hardware.Flashing;
@@ -32,6 +33,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly NamedPipeLeaseServer _namedPipeServer;
     private readonly Dictionary<string, DeviceProfile> _profilesById;
     private readonly ConcurrentDictionary<string, PortStreamMetadata> _streamMetadataById = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, AutoBaudDetector> _autoBaudDetectors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, TerminalLineViewModel> _terminalLinesById = new();
     private readonly Dictionary<string, string> _awaitingReconnectPreviousPort = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _mutedDeviceIds = new(StringComparer.OrdinalIgnoreCase);
@@ -48,6 +50,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public event EventHandler? TerminalLinesAppended;
     public event Action<SerialPortStateChangedEventArgs>? PortStateChangedReceived;
     public event Action? LeasesChangedReceived;
+    public event Action<string, AutoBaudAction, AutoBaudState, int>? AutoBaudProgressReceived;
 
     private Func<Action, Task>? _uiInvoker;
 
@@ -195,6 +198,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _sessionManager.DataReceived += OnSerialDataReceived;
         _sessionManager.StateChanged += OnSerialStateChanged;
+        _sessionManager.FramingErrorReceived += OnSerialFramingError;
 
         RefreshPorts();
     }
@@ -460,6 +464,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void FlushTerminalUpdates()
     {
+        TickAutoBaudDetectorsOnUi();
+
         var delta = _terminalEngine.DrainDelta();
         if (!delta.HasChanges)
         {
@@ -519,6 +525,90 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (appendedAny)
         {
             TerminalLinesAppended?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void HandleAutoBaudProgressOnUi(string deviceId, AutoBaudAction action, AutoBaudState state, int currentBaudRate)
+    {
+        var port = Ports.FirstOrDefault(p => p.StableId.Equals(deviceId, StringComparison.OrdinalIgnoreCase));
+        if (port is null)
+        {
+            return;
+        }
+
+        if (action.LockedBaudRate is { } lockedBaud)
+        {
+            _autoBaudDetectors.TryRemove(deviceId, out _);
+            port.CompleteAutoBaud(lockedBaud);
+            _profilesById[port.StableId] = port.ToProfile();
+            PersistProfiles();
+            AppendSystemMessage($"Auto-detected {lockedBaud} bps on {GetPortLabel(port)} ({port.PortName})");
+            StatusMessage = $"Auto-detected {lockedBaud} bps on {GetPortLabel(port)} ({port.PortName})";
+            return;
+        }
+
+        if (action.IsExhausted)
+        {
+            _autoBaudDetectors.TryRemove(deviceId, out _);
+            var fallback = action.SwitchToBaudRate ?? port.BaudRate;
+            port.CompleteAutoBaud(fallback);
+            _profilesById[port.StableId] = port.ToProfile();
+            PersistProfiles();
+            AppendSystemMessage($"Auto-baud could not detect text stream on {GetPortLabel(port)} ({port.PortName}) — reverted to {fallback} bps");
+            StatusMessage = $"Auto-baud reverted to {fallback} bps on {port.PortName}";
+            return;
+        }
+
+        port.SetAutoBaudProgress(state, currentBaudRate);
+
+        if (action.EnteredVerifyingBaudRate is { } verifyingBaud)
+        {
+            StatusMessage = $"Verifying {verifyingBaud} bps on {GetPortLabel(port)} (3s sanity check)...";
+        }
+        else if (action.UnlockedFromVerifying && action.SwitchToBaudRate is { } nextBaud)
+        {
+            StatusMessage = $"Auto-baud unlocked on {GetPortLabel(port)} — probing {nextBaud} bps...";
+        }
+        else if (action.SwitchToBaudRate is { } switchedBaud)
+        {
+            StatusMessage = $"Auto-baud probing {switchedBaud} bps on {GetPortLabel(port)}...";
+        }
+    }
+
+    private void TickAutoBaudDetectorsOnUi()
+    {
+        if (_autoBaudDetectors.IsEmpty)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var kvp in _autoBaudDetectors.ToArray())
+        {
+            var deviceId = kvp.Key;
+            var detector = kvp.Value;
+            var action = detector.OnTick(now);
+
+            if (action.ForwardBytes is { Length: > 0 } replay)
+            {
+                var meta = _streamMetadataById.TryGetValue(deviceId, out var existing)
+                    ? existing
+                    : new PortStreamMetadata(deviceId, deviceId, PortColorPalette.DefaultColorHex);
+                _terminalEngine.IngestBytes(replay, DateTimeOffset.Now, meta);
+            }
+
+            if (action.SwitchToBaudRate is { } nextBaud)
+            {
+                _sessionManager.TrySwitchBaudRate(deviceId, nextBaud);
+            }
+
+            if (action.LockedBaudRate.HasValue ||
+                action.IsExhausted ||
+                action.EnteredVerifyingBaudRate.HasValue ||
+                action.SwitchToBaudRate.HasValue)
+            {
+                HandleAutoBaudProgressOnUi(deviceId, action, detector.State, detector.CurrentBaudRate);
+            }
         }
     }
 
@@ -895,7 +985,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     StableId = identity.StableId,
                     DisplayName = SuggestDefaultName(device, identity),
                     ColorHex = PortColorPalette.PickNextColor(usedColors),
-                    Settings = new SerialPortSettings(),
+                    Settings = new SerialPortSettings { BaudRate = 115200, AutoBaudPending = true },
                     IsEnabled = false,
                     IdentityTier = identity.Tier,
                     ChipFamily = identity.ChipFamily,
@@ -1076,6 +1166,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else
         {
             var wasConnected = port.IsConnected || _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
+            _autoBaudDetectors.TryRemove(port.StableId, out _);
             _sessionManager.Disconnect(port.StableId);
             _terminalEngine.CloseActiveLine(port.StableId);
             _awaitingReconnectPreviousPort.Remove(port.StableId);
@@ -1105,12 +1196,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var wasConnected = port.IsConnected && _sessionManager.GetState(port.StableId) == SerialConnectionState.Connected;
-        var settings = port.Settings with { BaudRate = port.BaudRate };
+        var initialBaud = port.BaudRate;
+
+        if (port.IsAutoBaudPending)
+        {
+            var detector = new AutoBaudDetector(fallbackBaudRate: port.BaudRate);
+            _autoBaudDetectors[port.StableId] = detector;
+            initialBaud = detector.CurrentBaudRate;
+            port.SetAutoBaudProgress(AutoBaudState.Probing, initialBaud);
+        }
+        else
+        {
+            _autoBaudDetectors.TryRemove(port.StableId, out _);
+        }
+
+        var settings = port.Settings with { BaudRate = initialBaud };
         var ok = _sessionManager.Connect(port.StableId, port.PortName, settings, out var err);
 
         if (ok)
         {
             port.SetConnectionState(SerialConnectionState.Connected);
+
+            var baudNote = port.IsAutoBaudPending
+                ? $"Auto-baud probing from {initialBaud}"
+                : $"{port.BaudRate} {port.FramingSummary}";
 
             if (_awaitingReconnectPreviousPort.Remove(port.StableId, out var prevPort))
             {
@@ -1119,21 +1228,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     ? $" (was {prevPort})"
                     : string.Empty;
 
-                AppendSystemMessage($"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote} @ {port.BaudRate} {port.FramingSummary}");
+                AppendSystemMessage($"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote} @ {baudNote}");
                 StatusMessage = $"Reconnected {GetPortLabel(port)} on {port.PortName}{movedNote}";
             }
             else if (!wasConnected)
             {
-                AppendSystemMessage($"Connected {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})");
-                StatusMessage = $"Connected to {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})";
+                AppendSystemMessage($"Connected {GetPortLabel(port)} ({port.PortName} @ {baudNote})");
+                StatusMessage = $"Connected to {GetPortLabel(port)} ({port.PortName} @ {baudNote})";
+            }
+            else if (port.IsAutoBaudPending)
+            {
+                AppendSystemMessage($"Started Auto-baud on {GetPortLabel(port)} ({port.PortName}, probing from {initialBaud} bps)");
+                StatusMessage = $"Auto-baud probing {initialBaud} bps on {GetPortLabel(port)}...";
             }
             else
             {
-                StatusMessage = $"Updated {GetPortLabel(port)} ({port.PortName} @ {port.BaudRate} {port.FramingSummary})";
+                StatusMessage = $"Updated {GetPortLabel(port)} ({port.PortName} @ {baudNote})";
             }
 
             return true;
         }
+
+        _autoBaudDetectors.TryRemove(port.StableId, out _);
 
         if (port.Settings.AutoReconnect)
         {
@@ -1224,7 +1340,60 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? existing
             : new PortStreamMetadata(e.DeviceId, e.PortName, PortColorPalette.DefaultColorHex);
 
+        if (_autoBaudDetectors.TryGetValue(e.DeviceId, out var detector))
+        {
+            var action = detector.OnBytesReceived(e.Data.AsSpan(0, e.Length), DateTimeOffset.UtcNow);
+            ProcessBackgroundAutoBaudAction(e.DeviceId, detector, action, e.Timestamp, meta);
+            return;
+        }
+
         _terminalEngine.IngestBytes(e.Data.AsSpan(0, e.Length), e.Timestamp, meta);
+    }
+
+    private void OnSerialFramingError(object? sender, SerialFramingErrorEventArgs e)
+    {
+        if (!_autoBaudDetectors.TryGetValue(e.DeviceId, out var detector))
+        {
+            return;
+        }
+
+        var action = detector.OnFramingError(DateTimeOffset.UtcNow);
+        if (action.SwitchToBaudRate is { } nextBaud)
+        {
+            _sessionManager.TrySwitchBaudRate(e.DeviceId, nextBaud);
+        }
+
+        if (action.SwitchToBaudRate.HasValue || action.IsExhausted || action.UnlockedFromVerifying)
+        {
+            AutoBaudProgressReceived?.Invoke(e.DeviceId, action, detector.State, detector.CurrentBaudRate);
+        }
+    }
+
+    private void ProcessBackgroundAutoBaudAction(
+        string deviceId,
+        AutoBaudDetector detector,
+        AutoBaudAction action,
+        DateTimeOffset timestamp,
+        PortStreamMetadata meta)
+    {
+        if (action.ForwardBytes is { Length: > 0 } bytesToEmit)
+        {
+            _terminalEngine.IngestBytes(bytesToEmit, timestamp, meta);
+        }
+
+        if (action.SwitchToBaudRate is { } nextBaud)
+        {
+            _sessionManager.TrySwitchBaudRate(deviceId, nextBaud);
+        }
+
+        if (action.LockedBaudRate.HasValue ||
+            action.IsExhausted ||
+            action.EnteredVerifyingBaudRate.HasValue ||
+            action.UnlockedFromVerifying ||
+            action.SwitchToBaudRate.HasValue)
+        {
+            AutoBaudProgressReceived?.Invoke(deviceId, action, detector.State, detector.CurrentBaudRate);
+        }
     }
 
     private void OnSerialStateChanged(object? sender, SerialPortStateChangedEventArgs e)
@@ -1353,6 +1522,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _sessionLogger.Dispose();
         _sessionManager.DataReceived -= OnSerialDataReceived;
         _sessionManager.StateChanged -= OnSerialStateChanged;
+        _sessionManager.FramingErrorReceived -= OnSerialFramingError;
         _sessionManager.Dispose();
     }
 }

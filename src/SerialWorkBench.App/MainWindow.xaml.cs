@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using SerialWorkBench.App.ViewModels;
 using SerialWorkBench.App.Views;
 using SerialWorkBench.Core.Persistence;
+using SerialWorkBench.Core.Serial;
 using SerialWorkBench.Core.Terminal;
 using SerialWorkBench.Hardware.Discovery;
 using SerialWorkBench.Hardware.Serial;
@@ -47,6 +48,7 @@ public partial class MainWindow : FluentWindow
         _viewModel.TerminalLinesAppended += OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived += OnPortStateChangedReceived;
         _viewModel.LeasesChangedReceived += OnLeasesChangedReceived;
+        _viewModel.AutoBaudProgressReceived += OnAutoBaudProgressReceived;
         _viewModel.AttachUiInvoker(action => Dispatcher.InvokeAsync(action).Task);
 
         DataContext = _viewModel;
@@ -97,6 +99,7 @@ public partial class MainWindow : FluentWindow
         _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
         _viewModel.PortStateChangedReceived -= OnPortStateChangedReceived;
         _viewModel.LeasesChangedReceived -= OnLeasesChangedReceived;
+        _viewModel.AutoBaudProgressReceived -= OnAutoBaudProgressReceived;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
         _hwndSource?.RemoveHook(WndProc);
         _deviceMonitor.Dispose();
@@ -128,6 +131,11 @@ public partial class MainWindow : FluentWindow
     private void OnLeasesChangedReceived()
     {
         Dispatcher.BeginInvoke(() => _viewModel.ApplyActiveLeasesOnUi());
+    }
+
+    private void OnAutoBaudProgressReceived(string deviceId, AutoBaudAction action, AutoBaudState state, int currentBaudRate)
+    {
+        Dispatcher.BeginInvoke(() => _viewModel.HandleAutoBaudProgressOnUi(deviceId, action, state, currentBaudRate));
     }
 
     private void OnTerminalLinesAppended(object? sender, EventArgs e)
