@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using SerialWorkBench.Core.Models;
 using SerialWorkBench.Core.Terminal;
 
 namespace SerialWorkBench.App.ViewModels;
@@ -11,8 +12,11 @@ public sealed partial class TerminalLineViewModel : ObservableObject
     public long LineId { get; }
     public string DeviceId { get; }
     public DateTimeOffset StartTimestamp { get; }
-    public string TimestampText { get; }
+    public DateTimeOffset? PreviousTimestamp { get; private set; }
     public bool IsSystemNote { get; }
+
+    [ObservableProperty]
+    private string _timestampText;
 
     [ObservableProperty]
     private string _portLabel;
@@ -32,19 +36,37 @@ public sealed partial class TerminalLineViewModel : ObservableObject
     public string FormattedPortTag => $"[{PortLabel}]";
     public bool IsOpenLive => !IsComplete && !IsSystemNote;
 
-    public TerminalLineViewModel(TerminalLineSnapshot snapshot)
+    public TerminalLineViewModel(
+        TerminalLineSnapshot snapshot,
+        DateTimeOffset? previousTimestamp,
+        TimestampDisplayMode timestampMode)
     {
         LineId = snapshot.LineId;
         DeviceId = snapshot.DeviceId;
         StartTimestamp = snapshot.StartTimestamp;
-        TimestampText = snapshot.StartTimestamp.ToString("HH:mm:ss.fff");
+        PreviousTimestamp = previousTimestamp;
         IsSystemNote = snapshot.IsSystemNote;
 
+        _timestampText = TimestampFormatter.Format(snapshot.StartTimestamp, previousTimestamp, timestampMode);
         _portLabel = snapshot.PortLabel;
         _colorHex = snapshot.ColorHex;
         _text = snapshot.Text;
         _isComplete = snapshot.IsComplete;
         _wasGuardWrapped = snapshot.WasGuardWrapped;
+    }
+
+    public void RefreshTimestamp(TimestampDisplayMode mode, DateTimeOffset? previousTimestamp = null, bool updatePrevious = false)
+    {
+        if (updatePrevious)
+        {
+            PreviousTimestamp = previousTimestamp;
+        }
+
+        var formatted = TimestampFormatter.Format(StartTimestamp, PreviousTimestamp, mode);
+        if (!string.Equals(TimestampText, formatted, StringComparison.Ordinal))
+        {
+            TimestampText = formatted;
+        }
     }
 
     public void UpdateFrom(TerminalLineSnapshot snapshot)
@@ -79,6 +101,17 @@ public sealed partial class TerminalLineViewModel : ObservableObject
             ColorHex = newColorHex;
         }
     }
+
+    public TerminalLineSnapshot ToSnapshot() => new(
+        LineId,
+        StartTimestamp,
+        DeviceId,
+        PortLabel,
+        ColorHex,
+        Text,
+        IsComplete,
+        WasGuardWrapped,
+        IsSystemNote);
 
     public string ToPlainTextLine() => $"{TimestampText}  {FormattedPortTag} {Text}";
 }

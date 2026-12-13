@@ -2,7 +2,7 @@
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 Title="Device Filter Settings"
+                 Title="Device Filter"
                  Width="960"
                  Height="700"
                  MinWidth="760"
@@ -19,7 +19,7 @@
         </Grid.RowDefinitions>
 
         <ui:TitleBar Grid.Row="0"
-                     Title="Device Filter Settings"
+                     Title="Device Filter"
                      Height="36" />
 
         <Grid Grid.Row="1" Margin="16,8,16,12">

@@ -64,6 +64,13 @@ public sealed partial class PortItemViewModel : ObservableObject
     [ObservableProperty]
     private string? _connectionError;
 
+    [ObservableProperty]
+    private bool _isVisuallyMuted;
+
+    public string MuteTooltip => IsVisuallyMuted
+        ? "Port lines are hidden from view (click to show; Ctrl+Click to Solo)"
+        : "Hide this port's lines without disconnecting (Ctrl+Click to Solo)";
+
     public string ChipFamily => Identity.ChipFamily;
     public string FramingSummary => Settings.FormatCompactSummary();
     public string StatusLabel => IsEnabled ? "ON" : "OFF";
@@ -349,6 +356,11 @@ public sealed partial class PortItemViewModel : ObservableObject
 
         NotifyVisualStatusProperties();
         NotifyIfReady();
+    }
+
+    partial void OnIsVisuallyMutedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(MuteTooltip));
     }
 
     partial void OnBaudRateChanged(int value)
