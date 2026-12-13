@@ -1,13 +1,27 @@
 # SerialWorkBench
 
+[![Latest Release](https://img.shields.io/github/v/release/toogooda/SerialWorkBench?style=flat-square&color=34D399)](https://github.com/toogooda/SerialWorkBench/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-60A5FA?style=flat-square)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-22D3EE?style=flat-square)](https://github.com/toogooda/SerialWorkBench/releases/latest)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-C084FC?style=flat-square)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
 <img width="1822" height="945" alt="image" src="https://github.com/user-attachments/assets/d6bc086f-089f-450c-98d5-72202699a8b1" />
 
 ![SerialWorkBench Key Features](docs/assets/feature_tiles_grid.png)
 
 A modern, dark-themed **.NET 10 (WPF + WPF-UI)** Windows serial terminal for embedded and hardware developers monitoring **multiple microcontrollers simultaneously**.
 
+## Download & Install (Windows)
+
+Download the latest self-contained Windows installer (`.msi`) from **[GitHub Releases](https://github.com/toogooda/SerialWorkBench/releases/latest)**.
+
+- **Per-user install** — no Administrator/UAC prompt required.
+- **Self-contained** — no separate .NET runtime installation needed.
+- **Seamless upgrades** — newer MSI versions install cleanly over existing versions while preserving your saved device profiles, colors, and filters.
+
 ## Key Features
 - **Interleaved Live-Line Terminal**: Displays output from multiple COM ports inline, color-coded per device, updating concurrent open lines character-by-character in the order each line started (with a configurable 512-character Runaway Line Guard).
+- **Auto-Detect Baud Rate**: New devices default to `Auto`, sweeping standard UART rates (`115200` down to `4800`), verifying clean ASCII output over a 3-second sanity window, and locking in + saving the detected baud rate automatically.
 - **Per-Port Inline Controls**: Toggle ports ON/OFF, assign high-contrast dark-theme colors, rename devices inline, switch baud rates, visually Mute/Solo ports without disconnecting, and tweak advanced serial settings (data bits, parity, stop bits, flow control, DTR/RTS, line endings).
 - **Interactive Device Filter**: Separate modeless **Device Filter** window to filter out non-serial clutter (Bluetooth SPP, Intel AMT/SOL, modems, ACPI, or lab instruments) using live rules and per-device overrides.
 - **3-Tier Hardware Identity & Auto-Reconnect**: Tracks USB devices across COM port changes via unique USB serial numbers, physical USB location paths, and chip-type fallbacks (CH340, FTDI, CP210x, ST-LINK, ESP32), with offline/waiting cards, moved-port profile adoption, and one-click `Pause All` / `Resume`.
@@ -34,3 +48,11 @@ SerialWorkBench uses `WixToolset.Sdk` (restored automatically via NuGet — no e
 
 ## Specification
 See [docs/spec.md](docs/spec.md) for the full high-level specification and phased roadmap.
+
+## Contributing
+Contributions, hardware compatibility reports, and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+Copyright © 2026 Andrew Toogood.
+
+SerialWorkBench is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0** as published by the Free Software Foundation. See [LICENSE](LICENSE) for full details and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party attributions.

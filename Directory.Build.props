@@ -6,7 +6,8 @@
     <FileVersion>1.1.0.0</FileVersion>
     <Product>SerialWorkBench</Product>
     <Company>SerialWorkBench</Company>
-    <Authors>toogooda</Authors>
-    <Copyright>Copyright © 2026 SerialWorkBench</Copyright>
+    <Authors>Andrew Toogood</Authors>
+    <Copyright>Copyright © 2026 Andrew Toogood</Copyright>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
   </PropertyGroup>
 </Project>
