@@ -1,0 +1,12 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <PublishDir Condition="'$(PublishDir)' == ''">..\..\src\SerialWorkBench.App\bin\Release\net10.0-windows\win-x64\publish</PublishDir>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">$(Version)</ProductVersion>
+    <OutputName>SerialWorkBench-$(ProductVersion)-win-x64</OutputName>
+    <DefineConstants>PublishDir=$(PublishDir);ProductVersion=$(ProductVersion)</DefineConstants>
+    <!-- ICE61: intentional AllowSameVersionUpgrades="yes"; ICE91: intentional Scope="perUser" install -->
+    <SuppressIces>ICE61;ICE91</SuppressIces>
+  </PropertyGroup>
+</Project>

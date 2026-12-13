@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-7-app-icon-msi-installer",
+  "title": "Phase 7: App Icon & WiX MSI Installer",
+  "status": "in_progress",
+  "branch": "feat/phase-7-app-icon-msi-installer",
+  "githubIssue": 15,
+  "createdAt": "2026-12-13"
+}
