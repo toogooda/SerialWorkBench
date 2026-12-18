@@ -1,17 +1,17 @@
 ---
 name: serialworkbench
-version: 1.1.0
+version: 1.2.0
 description: Monitor, search, filter, control, and wait on live multi-microcontroller serial output via SerialWorkBench's built-in local MCP server. Use whenever inspecting COM port logs, waiting for a board to reboot, or debugging multiple MCUs simultaneously.
 ---
 
-# SerialWorkBench MCP Skill (v1.1.0)
+# SerialWorkBench MCP Skill (v1.2.0)
 
 SerialWorkBench exposes a local Streamable HTTP MCP server at `http://127.0.0.1:47291/mcp`.
 
 ## Keeping This Skill Up To Date
 
 - Tool schemas and parameters are always discovered live from the running SerialWorkBench instance via MCP `tools/list`.
-- If SerialWorkBench reports a newer `serverInfo.version` during MCP `initialize` (or via `GET http://127.0.0.1:47291/health`) than this skill's version (`1.1.0`), fetch `http://127.0.0.1:47291/skill.md` and offer to refresh this local `SKILL.md` file.
+- If SerialWorkBench reports a newer `serverInfo.version` during MCP `initialize` (or via `GET http://127.0.0.1:47291/health`) than this skill's version (`1.2.0`), fetch `http://127.0.0.1:47291/skill.md` and offer to refresh this local `SKILL.md` file.
 
 ## Golden Rules
 

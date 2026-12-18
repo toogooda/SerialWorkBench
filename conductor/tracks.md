@@ -1,12 +1,13 @@
 # SerialWorkBench — Conductor Tracks
 
 ## Active Tracks
-- [ ] `phase-10-mcp-server` (#23) — Phase 10: Built-In MCP Server for AI Agents
+*(None — all roadmap phases completed!)*
 
 ## Planned Tracks
-*(All planned roadmap phases active or completed!)*
+*(All planned roadmap phases completed!)*
 
 ## Archived Tracks
+- [x] `phase-10-mcp-server` (#23, PR #24) — Phase 10: Built-In MCP Server for AI Agents ([archive](archive/phase-10-mcp-server/spec.md))
 - [x] `phase-9-terminal-selection-filter` (#21, PR #22) — Phase 9: Terminal Drag-Selection, Filter Highlighting & Context Preservation ([archive](archive/phase-9-terminal-selection-filter/spec.md))
 - [x] `phase-8-auto-baud-detection` (#17, PR #18) — Phase 8: Standard-Rate Auto-Baud Detection ([archive](archive/phase-8-auto-baud-detection/spec.md))
 - [x] `phase-7-app-icon-msi-installer` (#15, PR #16) — Phase 7: App Icon & WiX MSI Installer ([archive](archive/phase-7-app-icon-msi-installer/spec.md))
