@@ -1,12 +1,13 @@
 # SerialWorkBench — Conductor Tracks
 
 ## Active Tracks
-- [ ] `phase-8-auto-baud-detection` (#17) — Phase 8: Standard-Rate Auto-Baud Detection
+- [ ] `phase-9-terminal-selection-filter` (#21) — Phase 9: Terminal Drag-Selection, Filter Highlighting & Context Preservation
 
 ## Planned Tracks
 *(All planned roadmap phases active or completed!)*
 
 ## Archived Tracks
+- [x] `phase-8-auto-baud-detection` (#17, PR #18) — Phase 8: Standard-Rate Auto-Baud Detection ([archive](archive/phase-8-auto-baud-detection/spec.md))
 - [x] `phase-7-app-icon-msi-installer` (#15, PR #16) — Phase 7: App Icon & WiX MSI Installer ([archive](archive/phase-7-app-icon-msi-installer/spec.md))
 - [x] `phase-6-auto-release-flashing` (#13, PR #14) — Phase 6: Auto-Release for Firmware Flashing ([archive](archive/phase-6-auto-release-flashing/spec.md))
 - [x] `phase-5-polish-and-qol` (#6, PR #12) — Phase 5: Developer Polish & Quality-of-Life Features ([archive](archive/phase-5-polish-and-qol/spec.md))

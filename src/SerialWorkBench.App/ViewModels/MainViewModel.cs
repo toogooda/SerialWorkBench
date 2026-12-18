@@ -48,6 +48,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public event Action? ChooseLogFolderRequested;
     public event EventHandler? DetectedDevicesChanged;
     public event EventHandler? TerminalLinesAppended;
+    public event EventHandler? BeforeTerminalViewFilterApplied;
+    public event EventHandler? AfterTerminalViewFilterApplied;
     public event Action<SerialPortStateChangedEventArgs>? PortStateChangedReceived;
     public event Action? LeasesChangedReceived;
     public event Action<string, AutoBaudAction, AutoBaudState, int>? AutoBaudProgressReceived;
@@ -75,7 +77,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isAllPaused;
 
     [ObservableProperty]
-    private string _searchText = string.Empty;
+    private string _filterText = string.Empty;
 
     [ObservableProperty]
     private double _terminalFontSize;
@@ -104,8 +106,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public int WaitingPortCount => Ports.Count(p => p.IsWaitingBadgeVisible);
     public int TerminalLineCount => TerminalLines.Count;
     public bool HasTerminalLines => TerminalLines.Count > 0;
-    public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchText);
-    public bool IsTerminalFiltered => HasSearchText || _mutedDeviceIds.Count > 0 || !ShowSystemMessages;
+    public bool HasFilterText => !string.IsNullOrWhiteSpace(FilterText);
+    public string ActiveFilterQuery => FilterText?.Trim() ?? string.Empty;
+    public bool IsTerminalFiltered => HasFilterText || _mutedDeviceIds.Count > 0 || !ShowSystemMessages;
     public bool HasNoPorts => Ports.Count == 0;
 
     public string LineCountBadgeText
@@ -744,7 +747,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ClearSearch() => SearchText = string.Empty;
+    private void ClearFilter() => FilterText = string.Empty;
 
     [RelayCommand]
     private void TogglePauseAll()
@@ -806,9 +809,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    partial void OnSearchTextChanged(string value)
+    partial void OnFilterTextChanged(string value)
     {
-        OnPropertyChanged(nameof(HasSearchText));
+        OnPropertyChanged(nameof(HasFilterText));
+        OnPropertyChanged(nameof(ActiveFilterQuery));
         ApplyTerminalViewFilter();
     }
 
@@ -856,13 +860,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyTerminalViewFilter()
     {
+        BeforeTerminalViewFilterApplied?.Invoke(this, EventArgs.Empty);
+
         if (!IsTerminalFiltered)
         {
             FilteredTerminalLines.Filter = null;
         }
         else
         {
-            var query = SearchText?.Trim() ?? string.Empty;
+            var query = FilterText?.Trim() ?? string.Empty;
             var hasQuery = query.Length > 0;
             var showSystem = ShowSystemMessages;
 
@@ -896,6 +902,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(IsTerminalFiltered));
         OnPropertyChanged(nameof(LineCountBadgeText));
+
+        AfterTerminalViewFilterApplied?.Invoke(this, EventArgs.Empty);
 
         if (AutoScrollEnabled)
         {
