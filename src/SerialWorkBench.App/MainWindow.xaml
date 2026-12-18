@@ -548,19 +548,20 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Sidebar Footer: Device Filter & Auto-Flash Toggle -->
+                    <!-- Sidebar Footer: Row 1 Device Filter | Row 2 Auto-Flash + MCP Server -->
                     <Border Grid.Row="2"
                             Padding="10"
                             BorderBrush="{StaticResource SubtleBorderBrush}"
                             BorderThickness="0,1,0,0">
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="6" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                            <ui:Button Grid.Column="0"
+                            <!-- Row 1: Device Filter -->
+                            <ui:Button Grid.Row="0"
                                        HorizontalAlignment="Stretch"
                                        Appearance="Secondary"
                                        Content="{Binding FilterButtonText}"
@@ -568,57 +569,168 @@
                                        Command="{Binding OpenFilterSettingsCommand}"
                                        ToolTip="Configure which COM devices appear in this panel" />
 
-                            <Button Grid.Column="2"
-                                    Command="{Binding ToggleAutoReleaseOnFlashCommand}"
-                                    Cursor="Hand"
-                                    ToolTip="{Binding AutoFlashTooltip}">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border CornerRadius="4"
-                                                BorderThickness="1"
-                                                Padding="9,6">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="#252936" />
-                                                    <Setter Property="BorderBrush" Value="#383E50" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
-                                                            <Setter Property="Background" Value="#251C3A" />
-                                                            <Setter Property="BorderBrush" Value="#583C87" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <ui:SymbolIcon Symbol="Flash20" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center">
-                                                    <ui:SymbolIcon.Style>
-                                                        <Style TargetType="ui:SymbolIcon">
-                                                            <Setter Property="Foreground" Value="#646B7D" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
-                                                                    <Setter Property="Foreground" Value="#C084FC" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </ui:SymbolIcon.Style>
-                                                </ui:SymbolIcon>
-                                                <TextBlock Text="Auto-Flash" FontSize="12" VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#8A92A3" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
-                                                                    <Setter Property="Foreground" Value="#E9D5FF" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
+                            <!-- Row 2: Auto-Flash + MCP Server Split Button -->
+                            <Grid Grid.Row="2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Auto-Flash Toggle -->
+                                <Button Grid.Column="0"
+                                        Command="{Binding ToggleAutoReleaseOnFlashCommand}"
+                                        Cursor="Hand"
+                                        HorizontalContentAlignment="Stretch"
+                                        ToolTip="{Binding AutoFlashTooltip}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border CornerRadius="4"
+                                                    BorderThickness="1"
+                                                    Padding="9,6">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#252936" />
+                                                        <Setter Property="BorderBrush" Value="#383E50" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                                <Setter Property="Background" Value="#251C3A" />
+                                                                <Setter Property="BorderBrush" Value="#583C87" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center">
+                                                    <ui:SymbolIcon Symbol="Flash20" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                        <ui:SymbolIcon.Style>
+                                                            <Style TargetType="ui:SymbolIcon">
+                                                                <Setter Property="Foreground" Value="#646B7D" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#C084FC" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ui:SymbolIcon.Style>
+                                                    </ui:SymbolIcon>
+                                                    <TextBlock Text="Auto-Flash" FontSize="12" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#8A92A3" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding AutoReleaseOnFlash}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#E9D5FF" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <!-- MCP Server Split Toggle + Settings Cog (matches Log button style) -->
+                                <Border Grid.Column="2"
+                                        CornerRadius="4"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Stretch">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#252936" />
+                                            <Setter Property="BorderBrush" Value="#383E50" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding McpVisualState}" Value="Ready">
+                                                    <Setter Property="Background" Value="#163329" />
+                                                    <Setter Property="BorderBrush" Value="#265A48" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                                    <Setter Property="Background" Value="#351A22" />
+                                                    <Setter Property="BorderBrush" Value="#7F2D42" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding McpVisualState}" Value="Error">
+                                                    <Setter Property="Background" Value="#382A12" />
+                                                    <Setter Property="BorderBrush" Value="#7A5B1F" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Button Grid.Column="0"
+                                                Command="{Binding ToggleMcpServerCommand}"
+                                                Cursor="Hand"
+                                                Padding="8,6"
+                                                ToolTip="{Binding McpButtonTooltip}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                        <StackPanel Orientation="Horizontal"
+                                                                    HorizontalAlignment="Center"
+                                                                    VerticalAlignment="Center">
+                                                            <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                                <Ellipse.Style>
+                                                                    <Style TargetType="Ellipse">
+                                                                        <Setter Property="Fill" Value="#949BA8" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Ready">
+                                                                                <Setter Property="Fill" Value="#34D399" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                                                                <Setter Property="Fill" Value="#FB7185" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Error">
+                                                                                <Setter Property="Fill" Value="#FBBF24" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Ellipse.Style>
+                                                            </Ellipse>
+                                                            <TextBlock Text="MCP Server" FontSize="12" VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#8A92A3" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Ready">
+                                                                                <Setter Property="Foreground" Value="#34D399" />
+                                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                                                                <Setter Property="Foreground" Value="#FDA4AF" />
+                                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Error">
+                                                                                <Setter Property="Foreground" Value="#FBBF24" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+
+                                        <Border Grid.Column="1" Width="1" Background="#383E50" Margin="0,4" />
+
+                                        <ui:Button Grid.Column="2"
+                                                   Appearance="Transparent"
+                                                   Padding="6,4"
+                                                   Command="{Binding OpenMcpSettingsCommand}"
+                                                   ToolTip="MCP Server settings (change port &amp; AI setup)"
+                                                   Icon="{ui:SymbolIcon Settings16}" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
                         </Grid>
                     </Border>
                 </Grid>
@@ -1031,13 +1143,83 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0"
-                           Text="{Binding StatusMessage}"
-                           FontSize="11"
-                           Foreground="{StaticResource MutedTextBrush}"
-                           TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center"
-                           Margin="0,0,12,0" />
+                <Grid Grid.Column="0" Margin="0,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MaxWidth="520" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding StatusMessage}"
+                               FontSize="11"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+
+                    <!-- Connected AI Agent Indicator Badge -->
+                    <Border Grid.Column="1"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Margin="10,0,0,0"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Padding="7,2"
+                            Visibility="{Binding HasConnectedAiClients, Converter={StaticResource BoolToVisConverter}}"
+                            ToolTip="{Binding AiStatusBarTooltip}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#163329" />
+                                <Setter Property="BorderBrush" Value="#265A48" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding McpVisualState}" Value="Off">
+                                        <Setter Property="Background" Value="#252936" />
+                                        <Setter Property="BorderBrush" Value="#383E50" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                        <Setter Property="Background" Value="#351A22" />
+                                        <Setter Property="BorderBrush" Value="#7F2D42" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Bot20" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                <ui:SymbolIcon.Style>
+                                    <Style TargetType="ui:SymbolIcon">
+                                        <Setter Property="Foreground" Value="#34D399" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Off">
+                                                <Setter Property="Foreground" Value="#949BA8" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                                <Setter Property="Foreground" Value="#FB7185" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:SymbolIcon.Style>
+                            </ui:SymbolIcon>
+                            <TextBlock Text="{Binding AiStatusBarText}"
+                                       FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#A7F3D0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding McpVisualState}" Value="Off">
+                                                <Setter Property="Foreground" Value="#949BA8" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding McpVisualState}" Value="InUse">
+                                                <Setter Property="Foreground" Value="#FDA4AF" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </Grid>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Timestamp Mode Display Badge -->

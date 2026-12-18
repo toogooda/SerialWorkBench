@@ -1,0 +1,8 @@
+# Phase 10: Built-In MCP Server for AI Agents
+
+## Goals
+1. **Embedded Loopback MCP Server**: Pure .NET `TcpListener` on `127.0.0.1:<McpPort>` (default `47291`) implementing MCP Streamable HTTP (`POST /mcp`, `GET /mcp` SSE, `DELETE /mcp`) plus `GET /skill.md` and `GET /health`. Zero admin/firewall prompts, zero MSI bloat.
+2. **Always-Discoverable, Toggle-Gated Access**: Always listens locally so AI IDEs can discover tools (`initialize` + `tools/list`) at startup, while the UI **MCP Server** toggle acts as a live Allow/Deny gate (blocking all `tools/call` when OFF with an explicit message asking the user to toggle MCP ON and never open COM ports directly).
+3. **7 Focused AI Tools**: `list_devices`, `set_device_connection`, `get_terminal_lines` (`since_line_id` cursor + `respect_ui_filters`), `search_terminal` (full in-memory scrollback + regex + `context_lines`), `wait_for_text` (0%-CPU event-driven wake-up with immediate mid-line or complete-line trigger + `capture_after_lines`), `set_session_filter` (isolated per-session device hiding), and `get_activity_summary`. Strictly enforces the user's Device Filter.
+4. **Sidebar & Status Bar UI**: 2-row left sidebar footer (`Device Filter` on Row 1; `Auto-Flash` + `[ MCP Server | ⚙ ]` split button on Row 2 with Grey Off / Green Ready / steady Red In-Use states), compact `McpSettingsWindow` (port config + Copy AI Setup Prompt / Copy Config / Copy & Save `SKILL.md`), and status bar AI icon + connected client name/version/activity.
+5. **Universal AI Onboarding**: Built-in MCP handshake `instructions`, local `/skill.md`, `docs/mcp/SKILL.md`, and `README.md` documentation.

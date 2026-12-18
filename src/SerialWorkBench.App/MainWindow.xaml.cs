@@ -53,12 +53,14 @@ public partial class MainWindow : FluentWindow
 
         _viewModel.OpenPortSettingsRequested += OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested += OnOpenFilterSettingsRequested;
+        _viewModel.OpenMcpSettingsRequested += OnOpenMcpSettingsRequested;
         _viewModel.ChooseLogFolderRequested += OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended += OnTerminalLinesAppended;
         _viewModel.BeforeTerminalViewFilterApplied += OnBeforeTerminalViewFilterApplied;
         _viewModel.AfterTerminalViewFilterApplied += OnAfterTerminalViewFilterApplied;
         _viewModel.PortStateChangedReceived += OnPortStateChangedReceived;
         _viewModel.LeasesChangedReceived += OnLeasesChangedReceived;
+        _viewModel.McpStatusChangedReceived += OnMcpStatusChangedReceived;
         _viewModel.AutoBaudProgressReceived += OnAutoBaudProgressReceived;
         _viewModel.AttachUiInvoker(action => Dispatcher.InvokeAsync(action).Task);
 
@@ -114,12 +116,14 @@ public partial class MainWindow : FluentWindow
         _dragAutoScrollTimer.Stop();
         _viewModel.OpenPortSettingsRequested -= OnOpenPortSettingsRequested;
         _viewModel.OpenFilterSettingsRequested -= OnOpenFilterSettingsRequested;
+        _viewModel.OpenMcpSettingsRequested -= OnOpenMcpSettingsRequested;
         _viewModel.ChooseLogFolderRequested -= OnChooseLogFolderRequested;
         _viewModel.TerminalLinesAppended -= OnTerminalLinesAppended;
         _viewModel.BeforeTerminalViewFilterApplied -= OnBeforeTerminalViewFilterApplied;
         _viewModel.AfterTerminalViewFilterApplied -= OnAfterTerminalViewFilterApplied;
         _viewModel.PortStateChangedReceived -= OnPortStateChangedReceived;
         _viewModel.LeasesChangedReceived -= OnLeasesChangedReceived;
+        _viewModel.McpStatusChangedReceived -= OnMcpStatusChangedReceived;
         _viewModel.AutoBaudProgressReceived -= OnAutoBaudProgressReceived;
         _deviceMonitor.DevicesChanged -= OnDevicesChanged;
         _hwndSource?.RemoveHook(WndProc);
@@ -152,6 +156,11 @@ public partial class MainWindow : FluentWindow
     private void OnLeasesChangedReceived()
     {
         Dispatcher.BeginInvoke(() => _viewModel.ApplyActiveLeasesOnUi());
+    }
+
+    private void OnMcpStatusChangedReceived()
+    {
+        Dispatcher.BeginInvoke(() => _viewModel.RefreshMcpStateOnUi());
     }
 
     private void OnAutoBaudProgressReceived(string deviceId, AutoBaudAction action, AutoBaudState state, int currentBaudRate)
@@ -771,6 +780,16 @@ public partial class MainWindow : FluentWindow
                 port.ApplySettings(settingsVm.BuildSettings());
             }
         }
+    }
+
+    private void OnOpenMcpSettingsRequested()
+    {
+        var vm = new McpSettingsViewModel(_viewModel);
+        var dialog = new McpSettingsWindow(vm)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
     }
 
     private void OnOpenFilterSettingsRequested()
