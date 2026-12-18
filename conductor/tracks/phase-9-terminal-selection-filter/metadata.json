@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-9-terminal-selection-filter",
+  "title": "Phase 9: Terminal Drag-Selection, Filter Highlighting & Context Preservation",
+  "status": "in_progress",
+  "branch": "feat/phase-9-terminal-selection-filter",
+  "githubIssue": 21,
+  "createdAt": "2026-12-18"
+}
