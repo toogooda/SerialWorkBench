@@ -5,9 +5,8 @@
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-22D3EE?style=flat-square)](https://github.com/toogooda/SerialWorkBench/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-C084FC?style=flat-square)](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-<img width="1822" height="945" alt="image" src="https://github.com/user-attachments/assets/d6bc086f-089f-450c-98d5-72202699a8b1" />
+<img width="1288" height="1417" alt="image" src="https://github.com/user-attachments/assets/2036b46f-3bad-40a6-869c-31fac3b6ea12" />
 
-![SerialWorkBench Key Features](docs/assets/feature_tiles_grid.png)
 
 A modern, dark-themed **.NET 10 (WPF + WPF-UI)** Windows serial terminal for embedded and hardware developers monitoring **multiple microcontrollers simultaneously**.
 
