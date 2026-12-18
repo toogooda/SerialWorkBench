@@ -1,0 +1,8 @@
+{
+  "trackId": "phase-10-mcp-server",
+  "title": "Phase 10: Built-In MCP Server for AI Agents",
+  "status": "in_progress",
+  "branch": "feat/phase-10-mcp-server",
+  "githubIssue": 23,
+  "createdAt": "2026-12-18"
+}

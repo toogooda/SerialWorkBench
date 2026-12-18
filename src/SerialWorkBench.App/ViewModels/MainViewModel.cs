@@ -1,12 +1,14 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Reflection;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SerialWorkBench.Core.Filtering;
 using SerialWorkBench.Core.Flashing;
 using SerialWorkBench.Core.Identity;
+using SerialWorkBench.Core.Mcp;
 using SerialWorkBench.Core.Models;
 using SerialWorkBench.Core.Persistence;
 using SerialWorkBench.Core.Serial;
@@ -31,6 +33,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly PortLeaseCoordinator _leaseCoordinator;
     private readonly WindowsFlasherWatcher _flasherWatcher;
     private readonly NamedPipeLeaseServer _namedPipeServer;
+    private readonly McpProtocolHandler _mcpProtocolHandler;
+    private readonly McpHttpServer _mcpHttpServer;
     private readonly Dictionary<string, DeviceProfile> _profilesById;
     private readonly ConcurrentDictionary<string, PortStreamMetadata> _streamMetadataById = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, AutoBaudDetector> _autoBaudDetectors = new(StringComparer.OrdinalIgnoreCase);
@@ -41,10 +45,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private List<DetectedSerialDevice> _allDetectedDevices = [];
     private AppSettings _appSettings;
     private DateTimeOffset? _lastLineTimestamp;
+    private DateTimeOffset _mcpRedHoldUntil = DateTimeOffset.MinValue;
+    private int _lastObservedMcpToolCalls;
     private bool _disposed;
 
     public event Action<PortItemViewModel>? OpenPortSettingsRequested;
     public event Action? OpenFilterSettingsRequested;
+    public event Action? OpenMcpSettingsRequested;
     public event Action? ChooseLogFolderRequested;
     public event EventHandler? DetectedDevicesChanged;
     public event EventHandler? TerminalLinesAppended;
@@ -52,6 +59,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public event EventHandler? AfterTerminalViewFilterApplied;
     public event Action<SerialPortStateChangedEventArgs>? PortStateChangedReceived;
     public event Action? LeasesChangedReceived;
+    public event Action? McpStatusChangedReceived;
     public event Action<string, AutoBaudAction, AutoBaudState, int>? AutoBaudProgressReceived;
 
     private Func<Action, Task>? _uiInvoker;
@@ -90,6 +98,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _autoReleaseOnFlash;
+
+    [ObservableProperty]
+    private bool _mcpEnabled;
+
+    [ObservableProperty]
+    private int _mcpPort;
+
+    [ObservableProperty]
+    private bool _isMcpListening;
+
+    [ObservableProperty]
+    private string? _mcpBindError;
+
+    [ObservableProperty]
+    private bool _isMcpInUse;
+
+    [ObservableProperty]
+    private bool _hasConnectedAiClients;
+
+    [ObservableProperty]
+    private string _aiStatusBarText = string.Empty;
+
+    [ObservableProperty]
+    private string _aiStatusBarTooltip = string.Empty;
 
     [ObservableProperty]
     private bool _isLogging;
@@ -137,6 +169,39 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string AutoFlashTooltip => AutoReleaseOnFlash
         ? "Auto-Flash ON: automatically releases COM ports when PlatformIO, esptool, avrdude, or STM32 UART flashers run (only ticks while a port is LIVE; also accepts \\\\.\\pipe\\SerialWorkBench hooks)"
         : "Auto-Flash OFF: COM ports will stay open during uploads unless manually paused (Named Pipe hooks remain available)";
+
+    public string McpVisualState => !IsMcpListening && !string.IsNullOrWhiteSpace(McpBindError)
+        ? "Error"
+        : !McpEnabled
+            ? "Off"
+            : IsMcpInUse
+                ? "InUse"
+                : "Ready";
+
+    public string McpButtonTooltip
+    {
+        get
+        {
+            var endpoint = McpSkillDocument.GetEndpointUrl(McpPort);
+            if (!IsMcpListening && !string.IsNullOrWhiteSpace(McpBindError))
+            {
+                return $"MCP Server warning: {McpBindError}";
+            }
+
+            if (!McpEnabled)
+            {
+                return $"MCP Server OFF (Locked): listening locally at {endpoint} for discovery, but blocking all AI tool calls until you toggle it ON. Click the gear icon for port & setup.";
+            }
+
+            if (IsMcpInUse)
+            {
+                return $"MCP Server IN USE at {endpoint} — an AI agent is actively reading or waiting on your serial stream. Click to turn OFF and cancel active waits.";
+            }
+
+            return $"MCP Server ON at {endpoint} — AI agents can read, search, wait on, and manage filtered serial ports. Click to turn OFF.";
+        }
+    }
+
     public string LogButtonText => IsLogging ? "Logging" : "Log";
     public string LogTooltip => IsLogging
         ? $"Logging live to {_sessionLogger.CurrentFilePath} (rolls over daily at midnight). Click to stop."
@@ -157,6 +222,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string LineGuardLabel => $"Guard: {_terminalEngine.MaxLineLength}";
     public string ProfileStorePath => _profileStore.FilePath;
     public string FilterStorePath => _filterStore.FilePath;
+    public string AppVersion { get; }
 
     public MainViewModel(
         ISerialPortEnumerator enumerator,
@@ -176,6 +242,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _timestampMode = _appSettings.TimestampMode;
         _showSystemMessages = _appSettings.ShowSystemMessages;
         _autoReleaseOnFlash = _appSettings.AutoReleaseOnFlash;
+        _mcpEnabled = _appSettings.McpEnabled;
+        _mcpPort = _appSettings.McpPort;
         _logDirectory = string.IsNullOrWhiteSpace(_appSettings.LogDirectory)
             ? DailyRollingSessionLogger.GetDefaultLogDirectory()
             : _appSettings.LogDirectory;
@@ -193,6 +261,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _namedPipeServer = new NamedPipeLeaseServer(_leaseCoordinator, SyncLeasesOnUiAsync);
         _namedPipeServer.Start();
 
+        AppVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
+        var mcpBridge = new MainViewModelMcpBridge(this, AppVersion);
+        _mcpProtocolHandler = new McpProtocolHandler(mcpBridge, initialEnabled: _mcpEnabled);
+        _mcpHttpServer = new McpHttpServer(_mcpProtocolHandler, AppVersion);
+        _mcpHttpServer.StatusChanged += OnMcpStatusChanged;
+        _mcpHttpServer.StartOrRebind(_mcpPort);
+
         FilteredTerminalLines = CollectionViewSource.GetDefaultView(TerminalLines);
         ApplyTerminalViewFilter();
 
@@ -204,6 +279,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _sessionManager.FramingErrorReceived += OnSerialFramingError;
 
         RefreshPorts();
+        RefreshMcpStateOnUi();
+        if (!IsMcpListening && !string.IsNullOrWhiteSpace(McpBindError))
+        {
+            AppendSystemMessage($"MCP Server: {McpBindError}");
+        }
     }
 
     /// <summary>
@@ -338,6 +418,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             TimestampMode = TimestampMode,
             ShowSystemMessages = ShowSystemMessages,
             AutoReleaseOnFlash = AutoReleaseOnFlash,
+            McpEnabled = McpEnabled,
+            McpPort = McpPort,
             LogDirectory = LogDirectory
         }).Sanitize();
 
@@ -380,6 +462,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void RetryPendingReconnects()
     {
+        if (_mcpProtocolHandler.PruneIdleSessions() > 0)
+        {
+            RefreshMcpStateOnUi();
+        }
+
         if (_leaseCoordinator.PruneExpired() > 0)
         {
             ApplyActiveLeasesOnUi();
@@ -468,6 +555,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void FlushTerminalUpdates()
     {
         TickAutoBaudDetectorsOnUi();
+
+        if (_mcpRedHoldUntil != DateTimeOffset.MinValue && DateTimeOffset.UtcNow >= _mcpRedHoldUntil)
+        {
+            _mcpRedHoldUntil = DateTimeOffset.MinValue;
+            RefreshMcpStateOnUi();
+        }
 
         var delta = _terminalEngine.DrainDelta();
         if (!delta.HasChanges)
@@ -688,6 +781,145 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StatusMessage = AutoReleaseOnFlash
             ? "Auto-Flash enabled (releases COM port automatically during uploads)"
             : "Auto-Flash watcher disabled";
+    }
+
+    [RelayCommand]
+    private void ToggleMcpServer()
+    {
+        if (!IsMcpListening)
+        {
+            _mcpHttpServer.StartOrRebind(McpPort);
+        }
+
+        McpEnabled = !McpEnabled;
+        _mcpProtocolHandler.SetEnabled(McpEnabled);
+        _appSettings = (_appSettings with { McpEnabled = McpEnabled }).Sanitize();
+        PersistAppSettings();
+
+        if (!McpEnabled)
+        {
+            _mcpRedHoldUntil = DateTimeOffset.MinValue;
+        }
+
+        RefreshMcpStateOnUi();
+
+        if (!IsMcpListening && !string.IsNullOrWhiteSpace(McpBindError))
+        {
+            StatusMessage = $"MCP Server port conflict: {McpBindError}";
+        }
+        else
+        {
+            StatusMessage = McpEnabled
+                ? $"MCP Server ON — AI access enabled at {McpSkillDocument.GetEndpointUrl(McpPort)}"
+                : "MCP Server OFF — AI tool calls blocked until toggled ON";
+        }
+    }
+
+    [RelayCommand]
+    private void OpenMcpSettings() => OpenMcpSettingsRequested?.Invoke();
+
+    public bool SetMcpPort(int newPort)
+    {
+        var clamped = newPort is >= AppSettings.MinMcpPort and <= AppSettings.MaxMcpPort
+            ? newPort
+            : AppSettings.DefaultMcpPort;
+
+        McpPort = clamped;
+        _appSettings = (_appSettings with { McpPort = clamped }).Sanitize();
+        PersistAppSettings();
+
+        var ok = _mcpHttpServer.StartOrRebind(clamped);
+        RefreshMcpStateOnUi();
+
+        if (ok)
+        {
+            StatusMessage = $"MCP Server listening on {McpSkillDocument.GetEndpointUrl(clamped)}";
+        }
+        else
+        {
+            StatusMessage = $"MCP Server warning: {McpBindError}";
+            AppendSystemMessage($"MCP Server: {McpBindError}");
+        }
+
+        return ok;
+    }
+
+    public void RefreshMcpStateOnUi()
+    {
+        var snapshot = _mcpHttpServer.GetSnapshot();
+        IsMcpListening = snapshot.IsListening;
+        McpBindError = snapshot.BindError;
+
+        var totalCalls = snapshot.ConnectedSessions.Sum(s => s.ToolCallCount);
+        if (snapshot.IsEnabled && (snapshot.IsBusy || totalCalls > _lastObservedMcpToolCalls))
+        {
+            _mcpRedHoldUntil = DateTimeOffset.UtcNow.AddMilliseconds(1300);
+        }
+        _lastObservedMcpToolCalls = totalCalls;
+
+        IsMcpInUse = snapshot.IsEnabled && (snapshot.IsBusy || DateTimeOffset.UtcNow < _mcpRedHoldUntil);
+
+        var sessions = snapshot.ConnectedSessions;
+        HasConnectedAiClients = sessions.Count > 0;
+
+        if (sessions.Count == 0)
+        {
+            AiStatusBarText = string.Empty;
+            AiStatusBarTooltip = string.Empty;
+        }
+        else if (sessions.Count == 1)
+        {
+            var s = sessions[0];
+            var display = FormatAiClientName(s.ClientName, s.ClientVersion);
+            if (!string.IsNullOrWhiteSpace(s.ActiveWaitPattern))
+            {
+                AiStatusBarText = $"{display} • waiting for \"{TruncateInline(s.ActiveWaitPattern, 24)}\"";
+            }
+            else if (!snapshot.IsEnabled)
+            {
+                AiStatusBarText = $"{display} (locked)";
+            }
+            else
+            {
+                AiStatusBarText = display;
+            }
+        }
+        else
+        {
+            var names = string.Join(", ", sessions.Select(s => s.ClientName).Distinct(StringComparer.OrdinalIgnoreCase).Take(2));
+            if (snapshot.ActiveWaitPatterns.Count > 0)
+            {
+                AiStatusBarText = $"{sessions.Count} AI clients • waiting for \"{TruncateInline(snapshot.ActiveWaitPatterns[0], 20)}\"";
+            }
+            else
+            {
+                AiStatusBarText = $"{sessions.Count} AI clients ({names})";
+            }
+        }
+
+        if (sessions.Count > 0)
+        {
+            var lines = new List<string>
+            {
+                $"SerialWorkBench MCP ({(snapshot.IsEnabled ? "ON" : "OFF / Locked")})",
+                $"Endpoint: {McpSkillDocument.GetEndpointUrl(snapshot.Port)}",
+                string.Empty
+            };
+
+            foreach (var s in sessions)
+            {
+                var display = FormatAiClientName(s.ClientName, s.ClientVersion);
+                var waitNote = string.IsNullOrWhiteSpace(s.ActiveWaitPattern)
+                    ? string.Empty
+                    : $" • waiting for \"{s.ActiveWaitPattern}\"";
+                lines.Add($"• {display} — {s.ToolCallCount} call(s), connected {s.ConnectedAt.ToLocalTime():HH:mm:ss}{waitNote}");
+            }
+
+            AiStatusBarTooltip = string.Join(Environment.NewLine, lines);
+        }
+
+        OnPropertyChanged(nameof(McpVisualState));
+        OnPropertyChanged(nameof(McpButtonTooltip));
     }
 
     [RelayCommand]
@@ -1458,6 +1690,253 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OnLeasesChanged(object? sender, EventArgs e)
         => LeasesChangedReceived?.Invoke();
 
+    private void OnMcpStatusChanged(object? sender, EventArgs e)
+        => McpStatusChangedReceived?.Invoke();
+
+    private Task<T> RunOnUiAsync<T>(Func<T> func, CancellationToken ct)
+    {
+        if (_uiInvoker is null)
+        {
+            return Task.FromResult(func());
+        }
+
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = _uiInvoker(() =>
+        {
+            if (ct.IsCancellationRequested)
+            {
+                tcs.TrySetCanceled(ct);
+                return;
+            }
+
+            try
+            {
+                tcs.TrySetResult(func());
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+        });
+        return tcs.Task;
+    }
+
+    private McpWorkbenchState CaptureMcpWorkbenchStateOnUi()
+    {
+        var visible = Ports.Select(ToMcpDeviceInfo).ToList();
+        var visibleIds = new HashSet<string>(visible.Select(d => d.DeviceId), StringComparer.OrdinalIgnoreCase);
+
+        var hidden = new List<McpDeviceInfo>();
+        foreach (var entry in _allDetectedDevices)
+        {
+            if (visibleIds.Contains(entry.Identity.StableId))
+            {
+                continue;
+            }
+
+            hidden.Add(new McpDeviceInfo(
+                entry.Identity.StableId,
+                entry.DeviceInfo.FriendlyName,
+                entry.DeviceInfo.PortName,
+                entry.Identity.ChipFamily,
+                0,
+                string.Empty,
+                "HIDDEN",
+                "N/A",
+                IsPresent: true,
+                IsEnabled: false,
+                IsConnected: false,
+                IsUiMuted: false,
+                IsHiddenByDeviceFilter: true,
+                ColorHex: PortColorPalette.SystemMessageColorHex));
+        }
+
+        return new McpWorkbenchState(
+            visible,
+            hidden,
+            IsAllPaused,
+            ActiveFilterQuery,
+            ShowSystemMessages,
+            _terminalEngine.MaxScrollbackLines);
+    }
+
+    private McpConnectionResult SetMcpDeviceConnectionOnUi(string deviceQuery, bool connect, int? baudRate, bool useAutoBaud)
+    {
+        var trimmed = deviceQuery.Trim();
+
+        // Find exact match first, then partial match among visible (Device-Filter-approved) devices
+        var matchedPort = Ports.FirstOrDefault(p =>
+            p.StableId.Equals(trimmed, StringComparison.OrdinalIgnoreCase) ||
+            p.PortName.Equals(trimmed, StringComparison.OrdinalIgnoreCase) ||
+            GetPortLabel(p).Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+            ?? Ports.FirstOrDefault(p => GetPortLabel(p).Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (matchedPort is null)
+        {
+            var hiddenMatch = _allDetectedDevices.FirstOrDefault(d =>
+                d.Identity.StableId.Equals(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                d.DeviceInfo.PortName.Equals(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                d.DeviceInfo.FriendlyName.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+
+            if (hiddenMatch is not null)
+            {
+                return new McpConnectionResult(
+                    false,
+                    $"Device '{hiddenMatch.DeviceInfo.PortName}' ({hiddenMatch.DeviceInfo.FriendlyName}) is excluded by the user's Device Filter and cannot be controlled via MCP.",
+                    null);
+            }
+
+            return new McpConnectionResult(false, $"No visible serial device matched '{deviceQuery}'. Call list_devices to see available devices.", null);
+        }
+
+        if (connect)
+        {
+            if (!matchedPort.IsPresent)
+            {
+                return new McpConnectionResult(false, $"Device '{GetPortLabel(matchedPort)}' is currently offline (unplugged).", ToMcpDeviceInfo(matchedPort));
+            }
+
+            if (IsAllPaused)
+            {
+                return new McpConnectionResult(false, "Cannot connect while SerialWorkBench is in 'Pause All' mode.", ToMcpDeviceInfo(matchedPort));
+            }
+
+            if (matchedPort.IsFlashingPaused)
+            {
+                return new McpConnectionResult(false, $"Cannot connect '{GetPortLabel(matchedPort)}' while firmware flashing is in progress.", ToMcpDeviceInfo(matchedPort));
+            }
+
+            if (useAutoBaud)
+            {
+                matchedPort.SelectedBaudOption = PortItemViewModel.AutoBaudOption;
+            }
+            else if (baudRate.HasValue)
+            {
+                if (baudRate.Value < 300 || baudRate.Value > 4_000_000)
+                {
+                    return new McpConnectionResult(false, $"Baud rate {baudRate.Value} is out of valid range (300 - 4000000).", ToMcpDeviceInfo(matchedPort));
+                }
+
+                matchedPort.ApplySettings(matchedPort.Settings with { BaudRate = baudRate.Value, AutoBaudPending = false });
+            }
+
+            if (!matchedPort.IsEnabled)
+            {
+                matchedPort.IsEnabled = true;
+            }
+            else if (!matchedPort.IsConnected)
+            {
+                TryConnectPort(matchedPort, isRetryAttempt: false);
+            }
+
+            var updated = ToMcpDeviceInfo(matchedPort);
+            return new McpConnectionResult(
+                matchedPort.IsConnected || matchedPort.IsEnabled,
+                matchedPort.IsConnected
+                    ? $"Connected {updated.Name} ({updated.PortName} @ {(matchedPort.IsAutoBaudPending ? "Auto" : updated.BaudRate.ToString())} bps)."
+                    : $"Enabled {updated.Name} ({updated.PortName}) — state: {updated.State}.",
+                updated);
+        }
+        else
+        {
+            if (matchedPort.IsEnabled)
+            {
+                matchedPort.IsEnabled = false;
+            }
+
+            var updated = ToMcpDeviceInfo(matchedPort);
+            return new McpConnectionResult(true, $"Disconnected {updated.Name} ({updated.PortName}).", updated);
+        }
+    }
+
+    private void NotifyMcpAccessDeniedOnUi(string clientName, string toolName)
+    {
+        var label = string.IsNullOrWhiteSpace(clientName) ? "An AI agent" : clientName;
+        StatusMessage = $"{label} requested MCP access ({toolName}) — toggle MCP Server ON to allow";
+        RefreshMcpStateOnUi();
+    }
+
+    private static McpDeviceInfo ToMcpDeviceInfo(PortItemViewModel port)
+    {
+        var state = port.IsPausedBadgeVisible
+            ? "PAUSED"
+            : port.IsFlashingBadgeVisible
+                ? "FLASHING"
+                : port.IsLiveBadgeVisible
+                    ? "LIVE"
+                    : port.IsAutoBaudBadgeVisible
+                        ? port.AutoBaudBadgeText
+                        : port.IsWaitingBadgeVisible
+                            ? "WAITING"
+                            : !port.IsPresent
+                                ? "OFFLINE"
+                                : "DISCONNECTED";
+
+        var autoBaudState = port.IsAutoBaudPending
+            ? port.AutoBaudState.ToString()
+            : "Locked";
+
+        return new McpDeviceInfo(
+            port.StableId,
+            GetPortLabel(port),
+            port.PortName,
+            port.ChipFamily,
+            port.BaudRate,
+            port.FramingSummary,
+            state,
+            autoBaudState,
+            port.IsPresent,
+            port.IsEnabled,
+            port.IsConnected,
+            port.IsVisuallyMuted,
+            IsHiddenByDeviceFilter: false,
+            port.ColorHex);
+    }
+
+    private static string FormatAiClientName(string clientName, string clientVersion)
+    {
+        var name = string.IsNullOrWhiteSpace(clientName) ? "AI Client" : clientName.Trim();
+        if (string.IsNullOrWhiteSpace(clientVersion))
+        {
+            return name;
+        }
+
+        var normalizedVer = clientVersion.Trim().TrimStart('v', 'V');
+        return string.IsNullOrWhiteSpace(normalizedVer) ? name : $"{name} v{normalizedVer}";
+    }
+
+    private static string TruncateInline(string text, int maxLen)
+        => text.Length <= maxLen ? text : text.Substring(0, maxLen - 1) + "…";
+
+    private sealed class MainViewModelMcpBridge(MainViewModel owner, string appVersion) : IMcpWorkbenchBridge
+    {
+        public InterleavedTerminalEngine TerminalEngine => owner._terminalEngine;
+        public string AppVersion => appVersion;
+
+        public Task<McpWorkbenchState> GetWorkbenchStateAsync(CancellationToken ct)
+            => owner.RunOnUiAsync(owner.CaptureMcpWorkbenchStateOnUi, ct);
+
+        public Task<McpConnectionResult> SetDeviceConnectionAsync(
+            string deviceQuery,
+            bool connect,
+            int? baudRate,
+            bool useAutoBaud,
+            CancellationToken ct)
+            => owner.RunOnUiAsync(() => owner.SetMcpDeviceConnectionOnUi(deviceQuery, connect, baudRate, useAutoBaud), ct);
+
+        public void NotifyAccessDenied(string clientName, string toolName)
+        {
+            if (owner._uiInvoker is not null)
+            {
+                _ = owner._uiInvoker(() => owner.NotifyMcpAccessDeniedOnUi(clientName, toolName));
+            }
+            else
+            {
+                owner.NotifyMcpAccessDeniedOnUi(clientName, toolName);
+            }
+        }
+    }
+
     private Task SyncLeasesOnUiAsync()
     {
         if (_uiInvoker is not null)
@@ -1518,6 +1997,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _mcpHttpServer.StatusChanged -= OnMcpStatusChanged;
+        _mcpHttpServer.Dispose();
         _leaseCoordinator.LeasesChanged -= OnLeasesChanged;
         _flasherWatcher.Dispose();
         _namedPipeServer.Dispose();

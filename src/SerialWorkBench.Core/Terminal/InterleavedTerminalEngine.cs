@@ -25,6 +25,13 @@ public sealed class InterleavedTerminalEngine
     /// </summary>
     public event Action<TerminalLineSnapshot>? LineCompleted;
 
+    /// <summary>
+    /// Raised whenever any line is created, appended to, completed, or a system note is added.
+    /// Invoked outside the engine lock with zero overhead when no subscribers are attached.
+    /// Used by event-driven waiters such as MCP wait_for_text.
+    /// </summary>
+    public event Action<TerminalLineSnapshot>? LineUpdated;
+
     // Pending UI delta state (coalesced between DrainDelta calls)
     private bool _pendingClear;
     private int _pendingTrimmedCount;
@@ -49,6 +56,28 @@ public sealed class InterleavedTerminalEngine
         }
     }
 
+    public long LatestLineId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _nextLineId - 1;
+            }
+        }
+    }
+
+    public long EarliestBufferedLineId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lines.First?.Value.LineId ?? 0;
+            }
+        }
+    }
+
     public InterleavedTerminalEngine(
         int maxLineLength = DefaultMaxLineLength,
         int maxScrollbackLines = DefaultMaxScrollbackLines)
@@ -67,6 +96,7 @@ public sealed class InterleavedTerminalEngine
         ArgumentNullException.ThrowIfNull(metadata);
 
         List<TerminalLineSnapshot>? completed = null;
+        TerminalLineSnapshot? activeSnapshot = null;
         lock (_gate)
         {
             var state = GetOrCreatePortState(metadata.DeviceId);
@@ -77,9 +107,15 @@ public sealed class InterleavedTerminalEngine
             {
                 ProcessCharLocked(state, charBuffer[i], timestamp, metadata, ref completed);
             }
+
+            if (LineUpdated is not null && state.ActiveLine is not null)
+            {
+                activeSnapshot = state.ActiveLine.ToSnapshot();
+            }
         }
 
         EmitCompletedLines(completed);
+        EmitUpdatedLines(completed, activeSnapshot);
     }
 
     public void IngestText(string text, DateTimeOffset timestamp, PortStreamMetadata metadata)
@@ -92,6 +128,7 @@ public sealed class InterleavedTerminalEngine
         ArgumentNullException.ThrowIfNull(metadata);
 
         List<TerminalLineSnapshot>? completed = null;
+        TerminalLineSnapshot? activeSnapshot = null;
         lock (_gate)
         {
             var state = GetOrCreatePortState(metadata.DeviceId);
@@ -99,9 +136,15 @@ public sealed class InterleavedTerminalEngine
             {
                 ProcessCharLocked(state, text[i], timestamp, metadata, ref completed);
             }
+
+            if (LineUpdated is not null && state.ActiveLine is not null)
+            {
+                activeSnapshot = state.ActiveLine.ToSnapshot();
+            }
         }
 
         EmitCompletedLines(completed);
+        EmitUpdatedLines(completed, activeSnapshot);
     }
 
     /// <summary>
@@ -128,6 +171,7 @@ public sealed class InterleavedTerminalEngine
         }
 
         EmitCompletedLines(completed);
+        EmitUpdatedLines(completed, null);
     }
 
     /// <summary>
@@ -149,6 +193,7 @@ public sealed class InterleavedTerminalEngine
         }
 
         LineCompleted?.Invoke(snapshot);
+        LineUpdated?.Invoke(snapshot);
     }
 
     /// <summary>
@@ -394,7 +439,7 @@ public sealed class InterleavedTerminalEngine
         MarkLineUpdatedLocked(line);
         state.ActiveLine = null;
 
-        if (LineCompleted is not null)
+        if (LineCompleted is not null || LineUpdated is not null)
         {
             completed ??= [];
             completed.Add(line.ToSnapshot());
@@ -411,6 +456,28 @@ public sealed class InterleavedTerminalEngine
         foreach (var snapshot in completed)
         {
             LineCompleted.Invoke(snapshot);
+        }
+    }
+
+    private void EmitUpdatedLines(List<TerminalLineSnapshot>? completed, TerminalLineSnapshot? activeSnapshot)
+    {
+        var handler = LineUpdated;
+        if (handler is null)
+        {
+            return;
+        }
+
+        if (completed is not null)
+        {
+            foreach (var snapshot in completed)
+            {
+                handler.Invoke(snapshot);
+            }
+        }
+
+        if (activeSnapshot is not null)
+        {
+            handler.Invoke(activeSnapshot);
         }
     }
 
